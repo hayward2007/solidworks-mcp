@@ -27,7 +27,10 @@ summary: ISO 286 fit selection with deviation values for common sizes, IT grades
 
 IT grade widths (um): IT6 9 / 11 / 13 / 16, IT7 15 / 18 / 21 / 25, IT8 22 / 27 / 33 / 39 for 6-10 / 10-18 / 18-30 / 30-50 mm.
 
-## General tolerances ISO 2768 (linear)
+`design_drawing` plan computes these limits for d-h, js, k-s and D-H, JS, K-S up to 500 mm and checks the reason of every tolerance (`drawings`).
+
+## General tolerances ISO 2768-1:1989 (linear)
+Replaced by ISO 2768:2026 in November 2026; name the dated edition and print the values on the drawing.
 | Range mm | f (fine) | m (medium, default) | c (coarse) |
 |---|---|---|---|
 | 0.5-3 | +-0.05 | +-0.1 | +-0.2 |
