@@ -12,6 +12,10 @@ summary: Calls and argument lists that are known to work through this server, pl
 - Localized UI: default planes and origin are named per language (Korean: 정면, 윗면, 우측면, 원점). Use `plane("front")`. Feature type names (`GetTypeName2`) are language independent.
 - Named views like "*Isometric" fail in localized UI: use view ids, `call(doc, "ShowNamedView2", "", 7)` (1 front, 2 back, 3 left, 4 right, 5 top, 6 bottom, 7 iso).
 - After creating a feature in a part, rename it right away: `call(doc, "FeatureByPositionReverse", 0).Name = "..."`. Not in an assembly: there the last feature is the MateGroup (Korean 메이트); find new mates with `FeatureByName` or a feature-list diff (assembly-guide).
+- Long argument lists live in `native` (extrude, cut, revolve, fillet, chamfer, shell, patterns, mirror): use those instead of typing them. `FeatureFillet3` takes 14 arguments and `InsertFeatureChamfer` 8 as (options, type, width, angle, ...).
+- New documents: `new_document("part")` uses the default template or any installed one; template file names are localized (파트.prtdot).
+- Edges and faces: `native.select_edges(doc, [(x, y, z) mm, ...])` picks by geometry (closest point), so the view and hidden edges do not matter.
+- Enumeration values: `from solidworks_mcp.com import const; const(sw, "swInputDimValOnCreate")` reads them from the installed type library.
 - Signatures: `pythoncom.LoadTypeLib(r"C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\sldworks.tlb")`; enum values in `swconst.tlb`.
 
 ## 2D sketch and revolve
@@ -29,6 +33,16 @@ rev = call(doc.FeatureManager, "FeatureRevolve2", True, True, False, False, Fals
            2 * math.pi, 0, False, False, 0, 0, 0, 0, 0, True, True, True)
 ```
 - Do not set `sm.AddToDB = True` right after `InsertSketch` in a 2D sketch: lines were silently not created. Default inference merges shared endpoints; check `len(val(val(sm, "ActiveSketch"), "GetSketchContours"))`.
+
+## Fully defined sketches
+```python
+with Sketch(sw, doc, "top", "bolts sketch") as s:       # mm; front (x, y), top (x, z), right (y, z)
+    s.rectangle((0, 0), (60, 40)); s.circle((15, 10), 5)
+# on another plane: Sketch(sw, doc, "plate top", "seat sketch", lambda u, v: (u, v, 10))
+```
+- `Sketch` draws exact coordinates (AddToDB), merges end points, adds horizontal/vertical, midpoint, equal and tangent relations, and names the dimensions (width, height, d, pitch_x ...). It raises when the sketch is not fully defined at the end. Shapes: `rectangle`, `circle`, `slot`, `polygon`, `draw(spec shape)`.
+- `sketch_audit` lists open sketches and sizes off the 0/5 grid; `fix: true` runs Fully Define Sketch with the origin as datum.
+- Dimension dialogs are switched off while dimensions are added (`swInputDimValOnCreate`) and restored afterwards.
 
 ## 3D sketch splines
 ```python

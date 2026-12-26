@@ -1,8 +1,9 @@
-"""model_report helpers:  python -m unittest solidworks_mcp.tests.test_verification  (Windows, needs pywin32)"""
-import importlib.util
+"""model_report helpers:  python -m unittest solidworks_mcp.tests.test_verification"""
 import unittest
 
-HAS_PYWIN32 = importlib.util.find_spec("win32com") is not None
+from solidworks_mcp.tests.fake_solidworks import install_stubs
+
+install_stubs()
 
 
 class QuirkyMassProperty:
@@ -33,7 +34,6 @@ class QuirkyMassProperty:
         return self._volume * self.Density
 
 
-@unittest.skipUnless(HAS_PYWIN32, "solidworks_mcp.verification imports pywin32 (Windows)")
 class MassPropertiesTests(unittest.TestCase):
     def test_mass_and_density_are_read_before_volume(self):
         from solidworks_mcp.verification import mass_properties

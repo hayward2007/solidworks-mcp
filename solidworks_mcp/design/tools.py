@@ -26,7 +26,7 @@ def definitions(include_native=False):
         tool("design_inspect_stl", "Read-only mesh observations: unit-explicit box, area, edge closure/winding and provisional volume. No exact B-rep, original intent, material or fit recovery.", {**project, "path": string, "unit": {"enum": ["mm", "m", "inch"]}}, ["project", "path", "unit"]),
         tool("design_index", "Rebuild one Markdown knowledge root atomically, removing stale/deleted chunks. Default: bundled design knowledge.", {"root": string}),
         tool("design_search", "Retrieve full sections with BM25, Korean expansion, source authority, applicability, line ranges and file SHA-256. Check qualifications before numerical use.", {"query": string, "limit": {"type": "integer", "minimum": 1, "maximum": 50}, "authority": string}, ["query"]),
-        tool("design_context", "Quality-first RAG context: mandatory product/evidence/review policies plus full relevant sections. Compact truncation is explicit and optional, not the default.", {"query": string, "mode": {"enum": ["quality", "compact"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 50}}, ["query"]),
+        tool("design_context", "Design policies (product, evidence, review) plus the sections that match a query. quality (default): full text and provenance, for formal product reviews. compact: about half the size, for everything else. known: topics already read in this conversation, left out.", {"query": string, "mode": {"enum": ["quality", "compact"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 50}, "known": {"type": "array", "items": string}}, ["query"]),
         tool("design_source", "Fetch an indexed section and verify current file hash. Stale references fail; re-index before using changed evidence.", {"id": string}, ["id"]),
         tool("design_calculate", "Recompute a unit-explicit analytical screening model; returns assumptions and limits. Not FEA, sensor validation or production certification.", {"kind": {"enum": ["cantilever", "tolerance_stack", "camera_ground", "raked_panel"]}, "inputs": {"type": "object", "additionalProperties": {"type": "number"}}}, ["kind", "inputs"]),
         tool("design_submit", "Store an immutable proposal and recompute engineering gates. Human review remains required. Later iterations must specify the current parent revision.", {**project, "packet": PACKET_SCHEMA, "parent": string}, ["project", "packet"]),
@@ -76,7 +76,7 @@ def dispatch(name, args, home=None, native_doc=None):
         if name == "design_search":
             return retrieval.search(args["query"], args.get("limit", 8), args.get("authority"))
         if name == "design_context":
-            return retrieval.context(args["query"], args.get("mode", "quality"), args.get("limit", 10))
+            return retrieval.context(args["query"], args.get("mode", "quality"), args.get("limit"), args.get("known"))
         if name == "design_source":
             return retrieval.get(args["id"])
         if name == "design_submit":

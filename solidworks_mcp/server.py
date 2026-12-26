@@ -3,8 +3,13 @@ SolidWorks MCP Server
 ---------------------
 Main MCP server entry point with all tools.
 
-Version: 4.0.0 (Fixed for SolidWorks 2025)
+Version: 5.0.0
 Author: Samsaam Ali Baig
+
+v5.0.0:
+- design_preview, design_revision, design_drawing (see actions.py)
+- one SolidWorks thread, calls over 45 s become jobs, one server process at a time (runtime.py)
+- compact tool list, the rest behind more_tools (toolset.py)
 
 Fixes v4.0.0:
 - execute_python now captures stdout/stderr
@@ -16,7 +21,9 @@ Fixes v4.0.0:
 - NEW: get_sketch_status tool for diagnostics
 """
 
+import asyncio
 import io
+import re
 import sys
 import base64
 import json
@@ -35,6 +42,10 @@ from .automation import SolidWorksAutomation
 from .constants import SwErrors
 from .config import get_config, save_config
 from .utils import get_solidworks_info, set_default_unit
+from . import __version__, actions, constraints, native, toolset
+from .predesign import service as preview_service
+from .revision import service as revision_service
+from .runtime import Runtime
 from . import com as swcom
 from . import verification
 from .knowledge import kb
@@ -59,6 +70,7 @@ sw_automation = SolidWorksAutomation()
 _INSTRUCTIONS_FILE = Path(__file__).parent / "instructions.md"
 SERVER_INSTRUCTIONS = _INSTRUCTIONS_FILE.read_text(encoding="utf-8") if _INSTRUCTIONS_FILE.exists() else None
 server = Server("solidworks-mcp-server", instructions=SERVER_INSTRUCTIONS)
+runtime = Runtime()
 
 
 # ============================================================================
@@ -126,7 +138,12 @@ _TOPOLOGY_SCHEMA = {"type": "object", "required": [], "properties": {
 
 @server.list_tools()
 async def list_tools() -> list[Tool]:
-    """List all available SolidWorks tools"""
+    """The tools of the chosen profile (compact by default, see toolset.py)"""
+    return toolset.visible(_all_tools(), toolset.profile(config))
+
+
+def _all_tools() -> list[Tool]:
+    """Every tool with its full schema"""
     return [
         # Connection Tools
         Tool(
@@ -143,8 +160,9 @@ async def list_tools() -> list[Tool]:
         # Document Tools
         Tool(
             name="create_new_part",
-            description="Create a new part document.",
-            inputSchema={"type": "object", "properties": {}, "required": []}
+            description="Create an empty part for a shape that was checked with design_preview.",
+            inputSchema={"type": "object", "properties": {
+                "skip_preview": {"type": "string", "description": "reason to model without a preview, e.g. a trial part"}}, "required": []}
         ),
         Tool(
             name="create_new_assembly",
@@ -391,17 +409,19 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="execute_python",
-            description=("Run Python with SolidWorks API access, one modeling stage per call. Names: sw, doc, automation, "
-                         "val, call, arr, strings, byref_int, byref_bool, byref_double, select, plane, feats, feat, active, report, "
-                         "render, store, mm, deg, math, json. print() output and the variable 'result' are returned; "
-                         "render() attaches a small image. API units are metres and radians. Before a design task "
-                         "read knowledge_get('agent-guide') once: build-verify loop, basis tags, token rules."),
+            description=("Run Python with SolidWorks API access, one modeling stage per call. Names: sw, doc, val, call, put, arr, strings, "
+                         "byref_int, byref_bool, byref_double, select, plane, feats, feat, active, new_document, native (extrude, cut, "
+                         "fillet, chamfer, select_edges ...), Sketch (fully defined sketches), report, render, store, mm, deg, math, json. "
+                         "print() output and 'result' are returned; render() attaches a small image. API units are metres and radians. "
+                         "Read knowledge_get('agent-guide') once before modelling."),
             inputSchema={
                 "type": "object",
                 "properties": {
                     "code": {"type": "string", "description": "Python code to execute"},
+                    "document": {"type": "string", "description": "title of the document this script is for; it does not run on another one"},
                     "report": {"type": "boolean", "default": False,
-                               "description": "Append the compact model report after the code runs"}
+                               "description": "Append the compact model report after the code runs"},
+                    "skip_preview": {"type": "string", "description": "reason to create a new part without design_preview"}
                 },
                 "required": ["code"]
             }
@@ -452,11 +472,9 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="verify_model",
-            description=("Standard verification battery of design-workflow on the active document, read-only: V1 part or "
-                         "V2 assembly. Fixed rows check|value|unit|uncertainty|limit|pass (same margin rule as Design "
-                         "Studio checks), interference pairs with allowances, free/over-constrained components, other open "
-                         "windows and issue candidates. Default checks: rebuild_errors 0, solid_bodies 1 (part), "
-                         "unresolved components 0, unallowed interference 0 (assembly)."),
+            description=("Standard check of the active part or assembly, read-only. Part: rebuild errors 0, one body, every sketch fully "
+                         "defined, dimensions off the 0/5 grid listed. Assembly: unresolved components 0, unallowed interference 0, free "
+                         "components. Rows check|value|unit|uncertainty|limit|pass; failures come back as classified issues."),
             inputSchema={"type": "object", "properties": {
                 "targets": {"type": "object", "description": "metric -> {le|ge|eq: limit, tolerance?}; metrics: mass_kg, "
                             "volume_mm3, area_mm2, extent_x, extent_y, extent_z, solid_bodies, rebuild_errors, components, mates"},
@@ -528,7 +546,7 @@ async def list_tools() -> list[Tool]:
                          "small preview image."),
             inputSchema=_TOPOLOGY_SCHEMA
         ),
-    ] + design_definitions(include_native=True)
+    ] + toolset.new_tools() + design_definitions(include_native=True)
 
 
 # ============================================================================
@@ -561,194 +579,15 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
         
         # Portable design evidence/review tools share the native server connection.
         if name.startswith("design_"):
-            doc = None
-            if name == "design_capture":
-                if not sw_automation.is_connected:
-                    sw_automation.connect()  # like the other native tools; otherwise an open document looks absent
-                doc = sw_automation.app.ActiveDoc if sw_automation.is_connected else None
-            data = design_dispatch(name, arguments, native_doc=doc)
-            result = {"success": True, "message": name, "error_code": 0, "error_name": "swSuccess", "data": data}
-
-        # Connection Tools
-        elif name == "connect_solidworks":
-            result = sw_automation.connect()
-        
-        elif name == "get_solidworks_info":
-            info = get_solidworks_info()
-            result = {
-                "success": info["found"],
-                "message": f"SolidWorks {'found' if info['found'] else 'not found'}",
-                "error_code": 0 if info["found"] else 105,
-                "error_name": "swSuccess" if info["found"] else "swSolidWorksNotFound",
-                "data": info
-            }
-        
-        # Document Tools
-        elif name == "create_new_part":
-            result = sw_automation.create_new_part()
-        
-        elif name == "create_new_assembly":
-            result = sw_automation.create_new_assembly()
-        
-        elif name == "open_document":
-            result = sw_automation.open_document(arguments.get("filepath", ""))
-        
-        elif name == "save_document":
-            result = sw_automation.save_document(arguments.get("filepath"))
-        
-        elif name == "close_document":
-            result = sw_automation.close_document(arguments.get("save", False))
-        
-        elif name == "get_document_info":
-            result = sw_automation.get_document_info()
-        
-        elif name == "list_open_documents":
-            result = sw_automation.list_open_documents()
-        
-        # Sketch Tools
-        elif name == "create_sketch":
-            result = sw_automation.create_sketch(arguments.get("plane", "Front"))
-        
-        elif name == "create_sketch_on_face":
-            result = sw_automation.create_sketch_on_face(
-                arguments.get("x", 0),
-                arguments.get("y", 0),
-                arguments.get("z", 0),
-                arguments.get("unit")
-            )
-        
-        elif name == "draw_line":
-            result = sw_automation.draw_line(
-                arguments.get("x1", 0),
-                arguments.get("y1", 0),
-                arguments.get("x2", 100),
-                arguments.get("y2", 0),
-                arguments.get("unit")
-            )
-        
-        elif name == "draw_circle":
-            result = sw_automation.draw_circle(
-                arguments.get("x", 0),
-                arguments.get("y", 0),
-                arguments.get("radius", 25),
-                arguments.get("unit")
-            )
-        
-        elif name == "draw_rectangle":
-            result = sw_automation.draw_rectangle(
-                arguments.get("x1", -50),
-                arguments.get("y1", -25),
-                arguments.get("x2", 50),
-                arguments.get("y2", 25),
-                arguments.get("unit")
-            )
-        
-        elif name == "draw_arc":
-            result = sw_automation.draw_arc_center(
-                arguments.get("cx", 0),
-                arguments.get("cy", 0),
-                arguments.get("radius", 25),
-                arguments.get("start_angle", 0),
-                arguments.get("end_angle", 90),
-                arguments.get("unit")
-            )
-        
-        elif name == "draw_polygon":
-            result = sw_automation.draw_polygon(
-                arguments.get("cx", 0),
-                arguments.get("cy", 0),
-                arguments.get("radius", 25),
-                arguments.get("sides", 6),
-                arguments.get("unit")
-            )
-        
-        # Feature Tools
-        elif name == "extrude_sketch":
-            result = sw_automation.extrude_sketch(
-                arguments.get("depth", 10),
-                arguments.get("both_directions", False),
-                arguments.get("unit")
-            )
-        
-        elif name == "cut_extrude":
-            result = sw_automation.cut_extrude(
-                arguments.get("depth", 10),
-                arguments.get("through_all", False),
-                arguments.get("both_directions", False),
-                arguments.get("unit")
-            )
-        
-        elif name == "fillet_edges":
-            result = sw_automation.fillet_edges(
-                arguments.get("radius", 2),
-                arguments.get("unit")
-            )
-        
-        elif name == "chamfer_edges":
-            result = sw_automation.chamfer_edges(
-                arguments.get("distance", 2),
-                arguments.get("angle", 45),
-                arguments.get("unit")
-            )
-        
-        elif name == "list_features":
-            result = _list_features_fixed()
-        
-        # Sketch Management Tools
-        elif name == "close_sketch":
-            result = _close_sketch_handler()
-        
-        elif name == "get_sketch_status":
-            result = _get_sketch_status_handler()
-        
-        # Utility Tools
-        elif name == "set_units":
-            unit = arguments.get("unit", "mm")
-            set_default_unit(unit)
-            sw_automation._units.default_unit = unit
-            result = {
-                "success": True,
-                "message": f"Default unit set to: {unit}",
-                "error_code": 0,
-                "error_name": "swSuccess",
-                "data": {"unit": unit}
-            }
-        
-        elif name == "execute_python":
-            code = arguments.get("code", "")
-            if not code:
-                result = sw_automation._result(False, "Code is required", SwErrors.swInvalidInput)
-            else:
-                result = _execute_python_fixed(code, bool(arguments.get("report", False)))
-        
-        # Verification tools (text-to-CAD loop)
-        elif name in ("model_report", "render_views", "export_model", "check_interference", "verify_model"):
-            result = _verification_handler(name, arguments)
-        
-        # Design knowledge base
-        elif name == "knowledge_search":
-            hits = kb().search(arguments.get("query", ""), int(arguments.get("limit", 5) or 5))
-            result = {"success": True, "message": f"{len(hits)} result(s); read one with knowledge_get(id)",
-                      "error_code": 0, "error_name": "swSuccess", "data": {"results": hits}}
-        
-        elif name in ("gear_design", "create_gear"):
-            result = _gear_handler(name, arguments)
-        
-        elif name == "topology_optimize":
-            result = _topology_handler(arguments)
-        
-        elif name == "knowledge_get":
-            entry = kb().get(arguments.get("id", ""))
-            found = "error" not in entry
-            text = entry.pop("text", None)
-            result = {"success": found,
-                      "message": text if (found and text) else entry.pop("error", "index"),
-                      "error_code": 0 if found else 404,
-                      "error_name": "swSuccess" if found else "NotFound",
-                      "data": entry}
-        
+            result = await _design_call(name, arguments)
+        elif name == "more_tools":
+            return await _more_tools(arguments)
+        elif name == "job_result":
+            result = await runtime.result(arguments.get("job", ""), arguments.get("wait"))
+        elif name in _PORTABLE or (name == "topology_optimize" and not arguments.get("build")):
+            result = await asyncio.to_thread(_run_tool, name, arguments)
         else:
-            result = sw_automation._result(False, f"Unknown tool: {name}", SwErrors.swUnknownError)
+            result = await runtime.call(name, lambda: _run_tool(name, arguments), _client())
         
         logger.info(f"Result: success={result['success']}")
         images = result.pop("images", None) or []
@@ -760,6 +599,313 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
     except Exception as e:
         logger.error(f"Tool error: {e}\n{traceback.format_exc()}")
         return [TextContent(type="text", text=f"[ERROR] {e}")]
+
+
+_PORTABLE = {"get_solidworks_info", "set_units", "knowledge_search", "knowledge_get", "gear_design"}
+
+
+def _client() -> str:
+    """Name of the connected client, for the [BUSY] message other processes see"""
+    try:
+        return server.request_context.session.client_params.clientInfo.name
+    except Exception:
+        return ""
+
+
+def _queue_guard(tool: str):
+    """(blocked text or None, notice) of the CAD Flywheel queue, when its guard is installed next to this file.
+    
+    The guard lets every design_* call pass because those are portable; the actions below that do drive
+    SolidWorks ask it under a native name."""
+    guard = sys.modules.get(f"{__package__}.flywheel_guard")
+    return guard.check(tool, {}) if guard else (None, None)
+
+
+def _connected():
+    """The SolidWorks application, started when necessary"""
+    if not sw_automation.is_connected:
+        r = sw_automation.connect()
+        if not r["success"]:
+            raise RuntimeError(r["message"])
+    return sw_automation.app
+
+
+def _running():
+    """SolidWorks if it is running, else None; never starts it"""
+    if not sw_automation.is_connected:
+        try:
+            import win32com.client
+            win32com.client.GetActiveObject("SldWorks.Application")
+        except Exception:
+            return None
+    try:
+        return _connected()
+    except RuntimeError:
+        return None
+
+
+async def _design_call(name: str, arguments: dict) -> Dict:
+    """design_* tools: portable work off the SolidWorks thread, native actions on it and behind the queue guard"""
+    action = arguments.get("action")
+    
+    async def with_solidworks(tool, work):
+        blocked, notice = _queue_guard(tool)
+        if blocked:
+            return {**_fail(blocked), "error_code": 423, "error_name": "Blocked"}
+        result = await runtime.call(name, work, _client())
+        if notice:
+            result["message"] += f"\n{notice}"
+        return result
+    
+    try:
+        if name == "design_preview":
+            if action == "check":
+                return await asyncio.to_thread(actions.preview_check, arguments)
+            run = {"build": actions.preview_build, "compare": actions.preview_compare}.get(action)
+            return await with_solidworks("build_preview", lambda: run(_connected(), arguments)) if run else _fail("action is check, build or compare")
+        
+        if name == "design_drawing":
+            if action == "create":
+                return await with_solidworks("create_drawing", lambda: actions.drawing_create(_connected(), arguments))
+            if arguments.get("design_id"):
+                return await asyncio.to_thread(actions.drawing_plan, arguments)
+            return await with_solidworks("read_dimensions", lambda: actions.drawing_plan(arguments, _connected().ActiveDoc))
+        
+        if name == "design_revision":
+            stored_only = action == "log" or (action == "diff" and arguments.get("to") not in (None, "", "current") and not arguments.get("deep"))
+            if stored_only and arguments.get("project_dir"):
+                return await asyncio.to_thread(actions.revision, None, arguments, _client())
+            blocked, notice = _queue_guard("design_revision_native")
+            if blocked and action == "restore" and arguments.get("mode") in ("values", "feature"):
+                return {**_fail(blocked), "error_code": 423, "error_name": "Blocked"}
+            return await runtime.call(name, lambda: actions.revision(None if blocked else _running(), arguments, _client(), blocked), _client())
+        
+        if name == "design_capture":
+            def capture():
+                doc = _connected().ActiveDoc                    # like the other native tools; otherwise an open document looks absent
+                return _ok(name, design_dispatch(name, arguments, native_doc=doc))
+            return await runtime.call(name, capture, _client())
+        
+        return _ok(name, await asyncio.to_thread(design_dispatch, name, arguments))
+    except (ValueError, RuntimeError, OSError) as e:              # the message says what to change
+        logger.warning(f"{name}: {type(e).__name__}: {e}")
+        return _fail(str(e))
+
+
+async def _more_tools(arguments: dict) -> list[TextContent]:
+    """Names, one schema, or a call of the tools that the compact list leaves out"""
+    tools = {t.name: t for t in _all_tools()}
+    wanted = arguments.get("name")
+    if not wanted:
+        return [TextContent(type="text", text=json.dumps(toolset.catalogue(tools.values()), ensure_ascii=False, indent=0))]
+    if wanted not in tools or wanted == "more_tools":
+        return [TextContent(type="text", text=f"[ERROR] unknown tool '{wanted}'; more_tools() lists the names")]
+    if arguments.get("arguments") is None and tools[wanted].inputSchema.get("properties"):
+        tool = tools[wanted]
+        return [TextContent(type="text", text=json.dumps({"name": tool.name, "description": tool.description, "parameters": tool.inputSchema},
+                                                         ensure_ascii=False))]
+    inner = arguments.get("arguments") or {}
+    try:
+        import jsonschema
+        jsonschema.validate(inner, tools[wanted].inputSchema)
+    except ImportError:
+        pass
+    except jsonschema.ValidationError as e:
+        return [TextContent(type="text", text=f"[ERROR] {wanted}: {e.message}")]
+    return await call_tool(wanted, inner)
+
+
+def _run_tool(name: str, arguments: dict) -> Dict:
+    """Body of the tools that are not design_*; runs in the SolidWorks thread unless the tool is portable"""
+    # Connection Tools
+    if name == "connect_solidworks":
+        result = sw_automation.connect()
+    
+    elif name == "get_solidworks_info":
+        info = get_solidworks_info()
+        result = {
+            "success": info["found"],
+            "message": f"SolidWorks {'found' if info['found'] else 'not found'}",
+            "error_code": 0 if info["found"] else 105,
+            "error_name": "swSuccess" if info["found"] else "swSolidWorksNotFound",
+            "data": info
+        }
+    
+    # Document Tools
+    elif name == "create_new_part":
+        missing = preview_service.gate(arguments.get("skip_preview"))
+        result = _fail(missing) if missing else sw_automation.create_new_part()
+        if result["success"] and not arguments.get("skip_preview"):
+            preview_service.claim(result["data"]["name"])
+    
+    elif name == "create_new_assembly":
+        result = sw_automation.create_new_assembly()
+    
+    elif name == "open_document":
+        result = sw_automation.open_document(arguments.get("filepath", ""))
+    
+    elif name == "save_document":
+        result = sw_automation.save_document(arguments.get("filepath"))
+    
+    elif name == "close_document":
+        result = sw_automation.close_document(arguments.get("save", False))
+    
+    elif name == "get_document_info":
+        result = sw_automation.get_document_info()
+    
+    elif name == "list_open_documents":
+        result = sw_automation.list_open_documents()
+    
+    # Sketch Tools
+    elif name == "create_sketch":
+        result = sw_automation.create_sketch(arguments.get("plane", "Front"))
+    
+    elif name == "create_sketch_on_face":
+        result = sw_automation.create_sketch_on_face(
+            arguments.get("x", 0),
+            arguments.get("y", 0),
+            arguments.get("z", 0),
+            arguments.get("unit")
+        )
+    
+    elif name == "draw_line":
+        result = sw_automation.draw_line(
+            arguments.get("x1", 0),
+            arguments.get("y1", 0),
+            arguments.get("x2", 100),
+            arguments.get("y2", 0),
+            arguments.get("unit")
+        )
+    
+    elif name == "draw_circle":
+        result = sw_automation.draw_circle(
+            arguments.get("x", 0),
+            arguments.get("y", 0),
+            arguments.get("radius", 25),
+            arguments.get("unit")
+        )
+    
+    elif name == "draw_rectangle":
+        result = sw_automation.draw_rectangle(
+            arguments.get("x1", -50),
+            arguments.get("y1", -25),
+            arguments.get("x2", 50),
+            arguments.get("y2", 25),
+            arguments.get("unit")
+        )
+    
+    elif name == "draw_arc":
+        result = sw_automation.draw_arc_center(
+            arguments.get("cx", 0),
+            arguments.get("cy", 0),
+            arguments.get("radius", 25),
+            arguments.get("start_angle", 0),
+            arguments.get("end_angle", 90),
+            arguments.get("unit")
+        )
+    
+    elif name == "draw_polygon":
+        result = sw_automation.draw_polygon(
+            arguments.get("cx", 0),
+            arguments.get("cy", 0),
+            arguments.get("radius", 25),
+            arguments.get("sides", 6),
+            arguments.get("unit")
+        )
+    
+    # Feature Tools
+    elif name == "extrude_sketch":
+        result = sw_automation.extrude_sketch(
+            arguments.get("depth", 10),
+            arguments.get("both_directions", False),
+            arguments.get("unit")
+        )
+    
+    elif name == "cut_extrude":
+        result = sw_automation.cut_extrude(
+            arguments.get("depth", 10),
+            arguments.get("through_all", False),
+            arguments.get("both_directions", False),
+            arguments.get("unit")
+        )
+    
+    elif name == "fillet_edges":
+        result = sw_automation.fillet_edges(
+            arguments.get("radius", 2),
+            arguments.get("unit")
+        )
+    
+    elif name == "chamfer_edges":
+        result = sw_automation.chamfer_edges(
+            arguments.get("distance", 2),
+            arguments.get("angle", 45),
+            arguments.get("unit")
+        )
+    
+    elif name == "list_features":
+        result = _list_features_fixed()
+    
+    # Sketch Management Tools
+    elif name == "close_sketch":
+        result = _close_sketch_handler()
+    
+    elif name == "get_sketch_status":
+        result = _get_sketch_status_handler()
+    
+    # Utility Tools
+    elif name == "set_units":
+        unit = arguments.get("unit", "mm")
+        set_default_unit(unit)
+        sw_automation._units.default_unit = unit
+        result = {
+            "success": True,
+            "message": f"Default unit set to: {unit}",
+            "error_code": 0,
+            "error_name": "swSuccess",
+            "data": {"unit": unit}
+        }
+    
+    elif name == "execute_python":
+        code = arguments.get("code", "")
+        if not code:
+            result = sw_automation._result(False, "Code is required", SwErrors.swInvalidInput)
+        else:
+            result = _execute_python_fixed(code, bool(arguments.get("report", False)), arguments.get("document"),
+                                           arguments.get("skip_preview"))
+    
+    # Verification tools (text-to-CAD loop)
+    elif name in ("model_report", "render_views", "export_model", "check_interference", "verify_model"):
+        result = _verification_handler(name, arguments)
+    
+    # Design knowledge base
+    elif name == "knowledge_search":
+        hits = kb().search(arguments.get("query", ""), int(arguments.get("limit", 5) or 5))
+        result = {"success": True, "message": f"{len(hits)} result(s); read one with knowledge_get(id)",
+                  "error_code": 0, "error_name": "swSuccess", "data": {"results": hits}}
+    
+    elif name in ("gear_design", "create_gear"):
+        result = _gear_handler(name, arguments)
+    
+    elif name == "topology_optimize":
+        result = _topology_handler(arguments)
+    
+    elif name == "sketch_audit":
+        result = actions.sketch_audit(_connected(), arguments)
+    
+    elif name == "knowledge_get":
+        entry = kb().get(arguments.get("id", ""))
+        found = "error" not in entry
+        text = entry.pop("text", None)
+        result = {"success": found,
+                  "message": text if (found and text) else entry.pop("error", "index"),
+                  "error_code": 0 if found else 404,
+                  "error_name": "swSuccess" if found else "NotFound",
+                  "data": entry}
+    
+    else:
+        result = sw_automation._result(False, f"Unknown tool: {name}", SwErrors.swUnknownError)
+    
+    return result
 
 
 # ============================================================================
@@ -783,11 +929,31 @@ def _compact(value) -> str:
     return str(value)
 
 
-def _execute_python_fixed(code: str, with_report: bool = False) -> Dict:
+_NEW_DOCUMENT = re.compile(r"NewDocument|new_document\(|new_part\(|create_new_part")
+_OTHER_KIND = re.compile(r"\.(asm|drw)dot|[\"'](assembly|drawing)[\"']|create_new_(assembly|drawing)", re.I)
+_CHANGES = re.compile(r"Insert|Create|Feature|Delete|Edit|SystemValue|SetSuppression|AddDimension|AddMate|Transform2\s*=|\.Name\s*=|native\.")
+_DRAWS_SKETCH = re.compile(r"InsertSketch|CreateLine|CreateCircle|CreateArc|CreateCenterRectangle|CreateCornerRectangle")
+
+
+def _title(doc) -> str:
+    return str(swcom.val(doc, "GetTitle")) if doc is not None else ""
+
+
+def _same_document(title: str, wanted: str) -> bool:
+    """Titles may or may not show the extension, depending on a Windows setting"""
+    plain = lambda t: re.sub(r"\.sld(prt|asm|drw)$", "", str(t).strip(), flags=re.I).lower()
+    return plain(title) == plain(wanted)
+
+
+def _execute_python_fixed(code: str, with_report: bool = False, document: str = None, skip_preview: str = None) -> Dict:
     """
     Execute custom Python code with access to SolidWorks.
     Captures stdout/stderr and 'result', injects the COM helpers (com.py) and verification
     shortcuts; images from render() are returned as image content.
+    
+    document: the script runs only while this document is active, so two conversations cannot draw into
+    each other's parts. A script that creates a part needs a checked preview (or skip_preview with a reason),
+    and a tracked project is saved as a version before the first change.
     """
     images = []
     try:
@@ -802,6 +968,16 @@ def _execute_python_fixed(code: str, with_report: bool = False) -> Dict:
         import os as os_module
         
         app = sw_automation.app
+        before = _title(app.ActiveDoc)
+        if document and not _same_document(before, document):
+            return _fail(f"[WRONG DOCUMENT] 스크립트는 '{document}'용인데 활성 문서는 '{before or '없음'}'이에요. 실행하지 않았어요. "
+                         "문서를 활성화한 뒤 다시 부르세요.")
+        makes_part = bool(_NEW_DOCUMENT.search(code)) and not _OTHER_KIND.search(code)
+        if makes_part:
+            missing = preview_service.gate(skip_preview)
+            if missing:
+                return _fail(missing)
+        saved = revision_service.checkpoint(app, app.ActiveDoc, _client()) if before and _CHANGES.search(code) else None
         
         def active():
             return app.ActiveDoc
@@ -826,7 +1002,7 @@ def _execute_python_fixed(code: str, with_report: bool = False) -> Dict:
             # COM libraries and helpers (see com.py)
             'win32com': win32com,
             'pythoncom': pythoncom,
-            'val': swcom.val, 'call': swcom.call, 'arr': swcom.arr, 'strings': swcom.strings,
+            'val': swcom.val, 'call': swcom.call, 'put': swcom.put, 'arr': swcom.arr, 'strings': swcom.strings,
             'byref_int': swcom.byref_int, 'byref_bool': swcom.byref_bool, 'byref_double': swcom.byref_double,
             'NOCALL': swcom.NOCALL,
             'select': swcom.select,
@@ -834,6 +1010,8 @@ def _execute_python_fixed(code: str, with_report: bool = False) -> Dict:
             'feat': lambda feature_name, d=None: swcom.feature(d or active(), feature_name),
             'plane': lambda which, d=None: swcom.default_plane_name(d or active(), which),
             'active': active, 'report': report, 'render': render, 'store': _SCRIPT_STORE,
+            'native': native, 'Sketch': constraints.Sketch,
+            'new_document': lambda kind="part": swcom.new_document(app, kind),
             'mm': 0.001, 'deg': math.pi / 180.0,
             # Standard libraries
             'math': math,
@@ -866,6 +1044,7 @@ def _execute_python_fixed(code: str, with_report: bool = False) -> Dict:
             message_parts.append(f"=== Report ===\n{_compact(report())}")
         if not message_parts:
             message_parts.append("Code executed successfully (no output)")
+        message_parts += _after_script(app, code, before, makes_part, skip_preview, saved)
         
         # No 'data' payload: stdout/result are already in the message (avoids sending them twice)
         return {
@@ -892,6 +1071,26 @@ def _execute_python_fixed(code: str, with_report: bool = False) -> Dict:
             "error_name": "swUnknownError",
             "images": images,
         }
+
+
+def _after_script(app, code, before, makes_part, skip_preview, saved) -> list:
+    """Short lines under a script result: automatic version, open sketches, which document is active now"""
+    lines = []
+    try:
+        doc = app.ActiveDoc
+        title = _title(doc)
+        if makes_part and not skip_preview and title and title != before:
+            preview_service.claim(title)
+        if saved:
+            lines.append(f"[버전] 바꾸기 전 상태를 v{saved}로 저장했어요 (design_revision으로 비교·되돌리기)")
+        if title and _DRAWS_SKETCH.search(code) and swcom.val(doc.SketchManager, "ActiveSketch") is None:
+            open_sketches = actions.open_sketches_line(doc)
+            if open_sketches:
+                lines.append(open_sketches)
+        lines.append(f"[활성 문서] {title or '없음'}" + (" (저장 안 됨)" if title and swcom.val(doc, "GetSaveFlag") else ""))
+    except Exception as e:                                       # the script itself has already succeeded
+        logger.debug(f"after script: {e}")
+    return ["\n".join(lines)] if lines else []
 
 
 def _verification_handler(name: str, arguments: dict) -> Dict:
@@ -930,7 +1129,7 @@ def _verification_handler(name: str, arguments: dict) -> Dict:
             from .design.battery import run_battery
             out = run_battery(doc, sw_automation.app, arguments.get("targets") or {},
                               bool(arguments.get("interference", True)), arguments.get("allow") or [],
-                              bool(arguments.get("parked", False)))
+                              bool(arguments.get("parked", False)), actions.basis_of(_title(doc)))
             ok = out.get("battery") is not None
             return {"success": ok, "message": out.get("summary", name), "error_code": 0 if ok else 999,
                     "error_name": "swSuccess" if ok else "swUnknownError", "data": out}
@@ -1293,7 +1492,7 @@ def _get_sketch_status_handler() -> Dict:
 
 async def main():
     """Main entry point for MCP server"""
-    logger.info("Starting SolidWorks MCP Server v4.0.0 (Fixed)...")
+    logger.info(f"Starting SolidWorks MCP Server v{__version__}...")
     logger.info(f"Log file: {LOG_FILE}")
     
     async with stdio_server() as (read_stream, write_stream):

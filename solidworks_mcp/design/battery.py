@@ -11,7 +11,7 @@ OPERATORS = ("le", "ge", "eq")
 CONSTRAINED = {1: "unknown", 2: "under", 3: "fully", 4: "over", 5: "no solution", 6: "invalid", 7: "autosolve off"}
 PROBLEM_STATES = ("over", "no solution", "invalid")
 INTERFERENCE_LIMIT = 200          # pairs listed; beyond this the unallowed sum cannot be decided
-ISSUE_CLASS = {"rebuild_errors": "MODEL", "solid_bodies": "MODEL", "unresolved_components": "ASSEMBLY",
+ISSUE_CLASS = {"rebuild_errors": "MODEL", "solid_bodies": "MODEL", "open_sketches": "MODEL", "unresolved_components": "ASSEMBLY",
                "constraint_problems": "ASSEMBLY", "free_components": "ASSEMBLY",
                "interference_unallowed_mm3": "ASSEMBLY", "capture_issues": "METHOD"}
 
@@ -146,8 +146,10 @@ def _open_windows(app, title, val):
     return windows
 
 
-def run_battery(doc, app=None, targets=None, interference=True, allow=None, parked=False):
-    """V1 (part) or V2 (assembly static) battery on doc; returns rows, details and issue candidates."""
+def run_battery(doc, app=None, targets=None, interference=True, allow=None, parked=False, basis=None):
+    """V1 (part) or V2 (assembly static) battery on doc; returns rows, details and issue candidates.
+
+    basis: {dimension: {basis, why}} for sizes that may leave the 0/5 grid (from the pre-design)."""
     from ..com import val, call, byref_double
     from ..verification import model_report, check_interference
     from .inspect import _native_metrics
@@ -161,9 +163,14 @@ def run_battery(doc, app=None, targets=None, interference=True, allow=None, park
                 "rows": [], "issues": [], "passed": False}
     capture_issues = []
     metrics, exact_box = _native_metrics(doc, report, capture_issues, val, call, byref_double)
-    plan = {"rebuild_errors": ("eq", 0.0, 0.0)}
+    plan, sketches = {"rebuild_errors": ("eq", 0.0, 0.0)}, None
     if kind == "part":
+        from ..constraints import audit
+        sketches = audit(doc, basis)
+        metrics["open_sketches"] = {"value": len(sketches["open"]), "unit": "1", "uncertainty": 0}
+        metrics["off_grid_dimensions"] = {"value": len(sketches["off_grid"]), "unit": "1", "uncertainty": 0}
         plan["solid_bodies"] = ("eq", 1.0, 0.0)
+        plan["open_sketches"] = ("eq", 0.0, 0.0)
     plan.update(plan_targets)
     rows = []
     for metric, (op, limit, tolerance) in plan.items():
@@ -193,6 +200,8 @@ def run_battery(doc, app=None, targets=None, interference=True, allow=None, park
             issues.append({"check": r["check"], "class": ISSUE_CLASS.get(r["check"], "MODEL" if kind == "part" else "ASSEMBLY"),
                            "symptom": f"{r['check']} = {r['value']} {r['unit'] or ''} against {r['op']} {r['limit']}".strip()})
     issues += [{"check": "capture", "class": "METHOD", "symptom": text} for text in capture_issues]
+    if sketches:
+        issues += [{"check": "open_sketches", "class": "MODEL", "symptom": f"{s['sketch']}: {s['status']} defined"} for s in sketches["open"][:20]]
     issues += [{"check": "constraint_problems", "class": "ASSEMBLY", "symptom": f"{p['component']}: {p['status']}"} for p in problems]
     issues += [{"check": "interference_unallowed_mm3", "class": "ASSEMBLY",
                 "symptom": f"{' / '.join(p['components'])}: {p['volume_mm3']} mm3"} for p in pairs if not p["allowed"]]
@@ -206,6 +215,7 @@ def run_battery(doc, app=None, targets=None, interference=True, allow=None, park
     return {"battery": battery, "document": report.get("document"), "summary": summary, "passed": passed,
             "rows": rows, "interference_pairs": pairs, "free_components": free, "constraint_problems": problems,
             "exact_box_mm": exact_box, "unsaved_changes": report.get("unsaved_changes"),
+            **({"off_grid_dimensions": sketches["off_grid"][:20]} if sketches and sketches["off_grid"] else {}),
             "open_windows": windows, "issues": issues,
             "hints": (["Close finished part windows after saving them (assembly-guide A1); never close the user's own documents."]
                       if windows else []) + (["Assembly moves on rebuild: park it before render, capture or save (assembly-guide A5)."]

@@ -1,6 +1,5 @@
 """End-to-end evidence/retrieval/review tests. No native CAD execution is claimed."""
 import asyncio
-import importlib.util
 import json
 import math
 import os
@@ -104,6 +103,15 @@ class Retrieval(TemporaryStore):
         for row in compact["chunks"]:
             if Path(row["path"]).stem in MANDATORY:
                 self.assertFalse(row.get("truncated"))
+        self.assertTrue(set(MANDATORY) <= {Path(c["path"]).stem for c in compact["chunks"]})
+        size = lambda value: len(json.dumps(value, ensure_ascii=False))
+        self.assertLess(size(compact), 0.6 * size(result))
+
+    def test_topics_already_read_are_named_not_repeated(self):
+        out = Retriever(self.store).context("볼트 구멍 공차", "compact", known=MANDATORY)
+        self.assertFalse(set(MANDATORY) & {Path(c["path"]).stem for c in out["chunks"]})
+        self.assertEqual(out["already_read"], sorted(MANDATORY))
+        self.assertTrue(out["chunks"])
 
     def test_empty_and_query_operators_do_not_execute_sql(self):
         r = Retriever(self.store); r.index()
@@ -350,23 +358,47 @@ def extreme_box(low, high):
     return extreme
 
 
+class ExtentCalls(unittest.TestCase):
+    def test_only_bodies_that_can_reach_a_side_are_measured(self):
+        from solidworks_mcp.design.inspect import _exact_extents
+        ns, calls = types.SimpleNamespace, []
+
+        def body(i):
+            low, high = (i * .01, 0, 0), (i * .01 + .005, .02, .03 if i == 7 else .01)
+            exact = extreme_box(low, high)
+            loose = [c - 3e-4 for c in low] + [c + 3e-4 for c in high]              # the quick box is a little too large
+            return ns(GetBodyBox=lambda: loose, GetExtremePoint=lambda *args: calls.append(i) or exact(*args))
+        items = [(str(i), body(i), None) for i in range(40)]
+        low, high = _exact_extents(items, lambda obj, name, *args: getattr(obj, name)(*args), lambda value=0.0: ns(value=value))
+        self.assertEqual([round(v, 6) for v in low + high], [0, 0, 0, 395, 20, 30])
+        self.assertLess(len(calls), 40 * 6 / 1.4)                                   # y sides and the floor are shared by all bodies
+        self.assertEqual(calls.count(20), 3)                                        # never measured for x or the top
+
+
 class NativeAdapter(unittest.TestCase):
-    def test_native_server_catalog_preserves_old_tools_and_dispatches_design(self):
-        automation = types.ModuleType("solidworks_mcp.automation")
-        automation.SolidWorksAutomation = lambda: types.SimpleNamespace(is_connected=False)
-        com = types.ModuleType("solidworks_mcp.com")
-        verification = types.ModuleType("solidworks_mcp.verification")
-        path = Path(__file__).resolve().parents[1] / "server.py"
-        with patch.dict(sys.modules, {"solidworks_mcp.automation": automation, "solidworks_mcp.com": com, "solidworks_mcp.verification": verification}):
-            spec = importlib.util.spec_from_file_location("solidworks_mcp._server_contract_test", path)
-            server = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(server)
-            tools = asyncio.run(server.list_tools())
-            names = {t.name for t in tools}
-            self.assertEqual(len(names), 52)
-            self.assertTrue({"execute_python", "create_gear", "topology_optimize", "design_capture", "design_submit", "verify_model"} <= names)
-            out = asyncio.run(server.call_tool("design_calculate", {"kind": "raked_panel", "inputs": {"height_mm": 150, "rake_deg": 35, "camera_length_mm": 124, "camera_depth_mm": 26}}))
-            self.assertIn("SUCCESS", out[0].text)
+    def test_native_server_catalog_and_design_dispatch(self):
+        from solidworks_mcp.tests.fake_solidworks import install_stubs
+        install_stubs()
+        from solidworks_mcp import server, toolset
+        old = {"execute_python", "create_gear", "topology_optimize", "design_capture", "design_submit", "verify_model", "draw_circle"}
+        with patch.dict(os.environ, {"SOLIDWORKS_MCP_TOOLS": "full"}):
+            full = {t.name for t in asyncio.run(server.list_tools())}
+        self.assertEqual(len(full), 58)
+        self.assertTrue(old | {"design_preview", "design_revision", "design_drawing", "job_result", "sketch_audit", "more_tools"} <= full)
+        with patch.dict(os.environ, {"SOLIDWORKS_MCP_TOOLS": "compact"}):
+            compact = asyncio.run(server.list_tools())
+        self.assertEqual({t.name for t in compact}, toolset.VISIBLE)
+        self.assertLess(sum(len(json.dumps(t.model_dump(exclude_none=True), ensure_ascii=False)) for t in compact), 18000)
+        inputs = {"kind": "raked_panel", "inputs": {"height_mm": 150, "rake_deg": 35, "camera_length_mm": 124, "camera_depth_mm": 26}}
+        out = asyncio.run(server.call_tool("design_calculate", inputs))
+        self.assertIn("SUCCESS", out[0].text)
+        # A tool that is not listed: its name, its parameters, and a call.
+        self.assertIn("draw_circle", asyncio.run(server.call_tool("more_tools", {}))[0].text)
+        self.assertIn('"kind"', asyncio.run(server.call_tool("more_tools", {"name": "design_calculate"}))[0].text)
+        out = asyncio.run(server.call_tool("more_tools", {"name": "design_calculate", "arguments": inputs}))
+        self.assertIn("SUCCESS", out[0].text)
+        out = asyncio.run(server.call_tool("more_tools", {"name": "design_calculate", "arguments": {"kind": "wrong", "inputs": {}}}))
+        self.assertIn("[ERROR]", out[0].text)
 
     def test_read_only_capture_contract_and_feature_dimension_traversal(self):
         # This is a protocol double, not a live SolidWorks test.
@@ -385,7 +417,7 @@ class NativeAdapter(unittest.TestCase):
         plane = ns(IsPlane=lambda: True, PlaneParams=[0,0,1,0,0,.005])
         faces = [ns(GetSurface=lambda: cylinder, GetArea=lambda: .001), ns(GetSurface=lambda: plane, GetArea=lambda: .002)]
         circle = ns(IsLine=lambda: False, IsCircle=lambda: True)
-        body = ns(Name="Body", GetFaces=lambda: faces, GetEdges=lambda: [ns(GetCurve=lambda: circle)],
+        body = ns(Name="Body", GetFaces=lambda: faces, GetEdges=lambda: [ns(GetCurve=lambda: circle)], GetFaceCount=lambda: 2, GetEdgeCount=lambda: 1,
                   GetExtremePoint=extreme_box((-.01, 0, -.02), (.01, .03, .02)))
         doc = ns(ConfigurationManager=ns(ActiveConfiguration=ns(Name="Default")), GetBodies2=lambda *args: [body])
         report = {"type": "part", "errors": [], "unsaved_changes": True, "mass": {"mass_kg": 1.2}, "bodies": [{}], "box_mm": {"size": [21,31,41]}}
@@ -473,7 +505,7 @@ class NativeAdapter(unittest.TestCase):
 
 class Batteries(unittest.TestCase):
     """Protocol doubles for the V1/V2 batteries; not a live SolidWorks test."""
-    def modules(self, report, interference=None):
+    def modules(self, report, interference=None, sketches=None):
         ns = types.SimpleNamespace
         def val(obj, name):
             out = getattr(obj, name)
@@ -485,7 +517,27 @@ class Batteries(unittest.TestCase):
         verification = types.ModuleType("solidworks_mcp.verification")
         verification.model_report = lambda d: deepcopy(report)
         verification.check_interference = lambda d, limit=20: deepcopy(interference or {"success": True, "count": 0, "total_volume_mm3": 0.0, "items": []})
-        return patch.dict(sys.modules, {"solidworks_mcp.com": backend, "solidworks_mcp.verification": verification})
+        constraints = types.ModuleType("solidworks_mcp.constraints")
+        constraints.audit = lambda d, basis=None: deepcopy(sketches or {"open": [], "off_grid": []})
+        return patch.dict(sys.modules, {"solidworks_mcp.com": backend, "solidworks_mcp.verification": verification,
+                                        "solidworks_mcp.constraints": constraints})
+
+    def test_open_sketches_fail_and_off_grid_sizes_are_listed(self):
+        from solidworks_mcp.design.battery import run_battery
+        ns = types.SimpleNamespace
+        body = ns(Name="Body", GetFaces=lambda: [], GetEdges=lambda: [], GetExtremePoint=extreme_box((0, 0, 0), (.06, .04, .01)))
+        doc = ns(GetBodies2=lambda *args: [body])
+        report = {"type": "part", "document": "BRACKET", "errors": [], "mass": {"mass_kg": 0.0648}, "bodies": [{}]}
+        found = {"open": [{"sketch": "Sketch2", "status": "under"}], "off_grid": [{"name": "D1@Sketch1", "value": 12, "suggest": [10, 15]}]}
+        with self.modules(report, sketches=found):
+            out = run_battery(doc)
+            relaxed = run_battery(doc, targets={"open_sketches": {"le": 1}})
+        rows = {r["check"]: r for r in out["rows"]}
+        self.assertFalse(rows["open_sketches"]["pass"])
+        self.assertIsNone(rows["off_grid_dimensions"]["pass"])                 # preferred, not required
+        self.assertIn("Sketch2: under defined", [i["symptom"] for i in out["issues"]])
+        self.assertEqual(out["off_grid_dimensions"][0]["suggest"], [10, 15])
+        self.assertTrue(relaxed["passed"])
 
     def test_part_battery_default_and_target_rows(self):
         from solidworks_mcp.design.battery import run_battery

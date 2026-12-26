@@ -17,7 +17,10 @@ REL_EXACT = 1e-8
 REL_APPROXIMATE = 1e-4
 ANALYTIC_SURFACES = ("IsPlane", "IsCylinder", "IsCone", "IsSphere", "IsTorus")
 EXACT_CURVES = ("IsLine", "IsCircle", "IsEllipse")
-MAX_CLASSIFIED_ENTITIES = 8000  # faces + edges; beyond this the model is treated as approximate
+# Faces + edges that are classified one by one (3 to 6 COM calls of about 4 ms each). Beyond this the model is
+# treated as approximate: 1e-4 instead of 1e-8 relative uncertainty, which decides no practical check, and up to
+# two minutes less on a large model.
+MAX_CLASSIFIED_ENTITIES = 300
 STL_EXTENT_BASIS = ("difference of the file's own vertex coordinates (float64 arithmetic on the stored values); "
                     "describes the mesh file, not the design intent or a physical part")
 
@@ -125,25 +128,47 @@ def _solid_bodies(doc, kind, val, call, issues):
 
 
 def _exact_extents(items, call, byref_double):
-    """Tight axis-aligned extents (mm) in the document frame from IBody2.GetExtremePoint."""
+    """Tight axis-aligned extents (mm) in the document frame from IBody2.GetExtremePoint.
+
+    One loose box per body tells which bodies can reach each of the six sides, so an assembly needs about one
+    call per body and a few exact ones instead of six exact calls per body.
+    """
     if not items:
         raise ValueError("no solid bodies")
-    low, high = [math.inf] * 3, [-math.inf] * 3
     identity = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    frames, loose = [], []
     for owner, body, array in items:
         # Transform rows are the images of the part axes: p_doc = scale * sum(p_i * row_i) + shift.
         rows = identity if array is None else (array[0:3], array[3:6], array[6:9])
         shift = (0.0, 0.0, 0.0) if array is None else array[9:12]
         scale = 1.0 if array is None or not array[12] else array[12]
-        for axis in range(3):
-            for sign in (1.0, -1.0):
+        frames.append((owner, body, rows, shift, scale))
+        try:
+            box = list(body.GetBodyBox() if callable(getattr(body, "GetBodyBox", None)) else body.GetBodyBox)
+            corners = [(box[i], box[j], box[k]) for i in (0, 3) for j in (1, 4) for k in (2, 5)]
+            spots = [[scale * sum(c[i] * rows[i][axis] for i in range(3)) + shift[axis] for axis in range(3)] for c in corners]
+            loose.append([(min(s[axis] for s in spots), max(s[axis] for s in spots)) for axis in range(3)])
+        except Exception:
+            loose.append(None)                                 # no box: this body is always measured
+    low, high = [math.inf] * 3, [-math.inf] * 3
+    for axis in range(3):
+        for sign in (1.0, -1.0):
+            reach = [math.inf if box is None else sign * box[axis][1 if sign > 0 else 0] for box in loose]
+            best = -math.inf
+            for n in sorted(range(len(items)), key=lambda i: -reach[i]):
+                if reach[n] < best - 1e-9:                     # no later body can stick out further
+                    break
+                owner, body, rows, shift, scale = frames[n]
                 direction = [sign * rows[i][axis] for i in range(3)]      # document axis seen from the part
                 x, y, z = byref_double(), byref_double(), byref_double()
                 if not call(body, "GetExtremePoint", direction[0], direction[1], direction[2], x, y, z):
                     raise ValueError(f"{owner}: GetExtremePoint failed")
                 point = (x.value, y.value, z.value)
-                coordinate = 1000.0 * (scale * sum(point[i] * rows[i][axis] for i in range(3)) + shift[axis])
-                low[axis], high[axis] = min(low[axis], coordinate), max(high[axis], coordinate)
+                best = max(best, sign * (scale * sum(point[i] * rows[i][axis] for i in range(3)) + shift[axis]))
+            if sign > 0:
+                high[axis] = 1000.0 * best
+            else:
+                low[axis] = -1000.0 * best
     for value in low + high:
         finite(value, "extent")
     return low, high
@@ -151,6 +176,11 @@ def _exact_extents(items, call, byref_double):
 
 def _exact_geometry(items, val):
     """True when every face is analytic and every edge a line, circle or ellipse (budgeted; else False)."""
+    seen = 0
+    for _, body, _ in items:                                   # two cheap calls per body settle most large models
+        seen += int(val(body, "GetFaceCount")) + int(val(body, "GetEdgeCount"))
+        if seen > MAX_CLASSIFIED_ENTITIES:
+            return False
     seen = 0
     for _, body, _ in items:
         for face in val(body, "GetFaces") or ():

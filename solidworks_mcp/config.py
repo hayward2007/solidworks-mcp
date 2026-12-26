@@ -28,6 +28,7 @@ class SolidWorksConfig:
         part_template: Part template path ("auto" for auto-detect)
         assembly_template: Assembly template path
         drawing_template: Drawing template path
+        tools: "compact" (common tools listed, the rest behind more_tools) or "full"
         log_level: Logging level (DEBUG, INFO, WARNING, ERROR)
         log_file: Log file name
     """
@@ -37,6 +38,9 @@ class SolidWorksConfig:
     part_template: str = "auto"
     assembly_template: str = "auto"
     drawing_template: str = "auto"
+    
+    # Tool list (see toolset.py)
+    tools: str = "compact"
     
     # Connection settings
     startup_timeout: int = 120
