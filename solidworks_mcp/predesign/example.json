@@ -1,0 +1,11 @@
+{"name": "motor-plate", "material": "AL6061",
+ "params": {"W": {"v": 80, "basis": "req", "why": "mounting space 90 x 90"}, "T": 10,
+            "bore": {"v": 22, "basis": "cat", "why": "608 bearing outside diameter"}, "P": "W - 20"},
+ "features": [
+  {"id": "plate", "op": "extrude", "on": "XY", "sketch": [{"rect": ["W", "W"]}], "depth": "T"},
+  {"id": "boss", "op": "extrude", "on": "plate.top", "sketch": [{"circle": 40}], "depth": 15},
+  {"id": "seat", "op": "cut", "on": "boss.top", "sketch": [{"circle": "bore"}], "depth": 7},
+  {"id": "shaft", "op": "cut", "on": "boss.top", "sketch": [{"circle": 10}], "depth": "through"},
+  {"id": "bolts", "op": "hole", "on": "plate.top", "clear": "M6", "grid": ["P", "P"], "cbore": true},
+  {"id": "corners", "op": "fillet", "r": 10, "edges": {"parallel": "Z", "of": "plate"}},
+  {"id": "breaks", "op": "chamfer", "c": 0.5, "edges": {"on": "plate.top", "of": "plate", "only": "outer"}}]}

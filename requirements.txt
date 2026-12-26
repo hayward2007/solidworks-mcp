@@ -26,6 +26,9 @@ jsonschema>=4.21,<5
 # Images for render_views (crop, resize, 2x2 grid)
 Pillow>=10.0
 
+# Pre-design (solidworks_mcp/predesign): Open CASCADE geometry kernel without the VTK viewer, about 48 MB
+cadquery-ocp-novtk>=7.8
+
 # Topology optimisation (solidworks_mcp/topopt): sparse finite elements
 numpy>=1.26
 scipy>=1.11
