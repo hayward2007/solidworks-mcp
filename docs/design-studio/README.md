@@ -49,7 +49,9 @@ Codex 등록은 해당 호스트의 Codex MCP 설정에, Claude Code는 현재 �
 공식 Codex 형식은 [OpenAI MCP 문서](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)와
 설치된 `codex mcp add --help`로 확인했습니다.
 
-Windows의 기존 `solidworks` 서버에는 17개의 `design_*` 도구가 함께 노출됩니다.
+Windows의 `solidworks` 서버에도 이 17개의 `design_*` 도구가 있습니다. 기본 목록에는 `design_context`와
+`design_capture`만 보이고 나머지는 `more_tools(name=..., arguments=...)`로 부릅니다
+(`SOLIDWORKS_MCP_TOOLS=full`이면 전부 목록에 나옵니다).
 독립 서버는 CAD 연결을 제외한 16개 도구를 제공합니다. 네이티브 서버를 새로 등록하려면
 Windows에서 `sw-design connect --client codex --cad --apply`를 사용합니다.
 

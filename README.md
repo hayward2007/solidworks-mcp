@@ -14,11 +14,25 @@
 >
 > Based on [alisamsam/Solidworks-MCP](https://github.com/alisamsam/Solidworks-MCP) (MIT, Samsaam Ali Baig), with a one-click Windows installer, SolidWorks 2025 COM fixes and support for localized (e.g. Korean) SolidWorks.
 
+## v5: 가설계 · 버전 관리 · 완전 구속 · 근거 있는 도면
+
+| 도구 | 하는 일 |
+|---|---|
+| `design_preview` | SolidWorks에서 그리기 전에 Python으로 형상을 만들어 그림·질량·벽 두께를 몇 초 안에 보여줘요. 확인한 뒤 같은 사양으로 네이티브 피처를 만들고, 피처마다 부피와 무게중심을 가설계와 비교해요. STEP도 나와서 다른 CAD에서 이어 갈 수 있어요. |
+| `design_revision` | 프로젝트 폴더의 버전을 이유와 함께 저장하고, 치수·피처 단위로 비교하고, 이전 버전이나 피처로 돌아가요. 리비전(A, B … 또는 v0.0.4)은 사용자가 확정할 때만 생겨요. |
+| 완전 구속 | 만들어지는 모든 스케치가 원점 기준으로 완전 구속돼요. 자유롭게 고르는 치수는 끝자리가 0 또는 5이고, 아니면 근거를 적어야 해요. |
+| `design_drawing` | 필요한 공차만 넣고 하나하나 이유와 계산을 붙인 도면. 2쪽에 근거표가 들어가요. SolidWorks 전에 가설계로 도면 초안(PNG·PDF)도 볼 수 있어요. |
+
+사용법: [가설계](knowledge/predesign.md) · [버전 관리](knowledge/revisions.md) · [도면과 공차](knowledge/drawings.md) ·
+[무엇을 확인했고 무엇이 남았는지](docs/design-studio/VALIDATION.md)
+
+도구 목록도 줄였어요. 기본은 자주 쓰는 23개만 보이고, 나머지는 `more_tools`로 불러요(전부 보려면 `SOLIDWORKS_MCP_TOOLS=full`).
+
 ## Design Studio: 역설계 · 근거 DB · 사용자 검토 · 설계 개선
 
 CLI와 Claude/Codex에서 **조사 → 증거 → 구체적 형상·치수 → 대안 비교 → 정량·외형 검토 → 개선**을
 진행합니다. 품질 우선 RAG, SQLite 증거/설계 이력, 계산 재검증, 사용자 검토 패킷을 추가했습니다.
-기존 CAD·검증 도구 35개(표준 검증 배터리 `verify_model` 포함)를 유지하고 Windows 서버에 Design Studio 도구 17개를 더했습니다.
+Windows 서버에는 Design Studio 도구 17개가 함께 있고, 검토용 도구는 `more_tools`로 부릅니다.
 독립 서버의 16개 도구는 macOS/Linux에서도 실행되며, 실제 CAD 조작·native capture는 Windows에서 합니다.
 
 ```sh
@@ -64,7 +78,7 @@ The server has to run on the user's Windows PC next to SolidWorks; never install
    powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/hayward2007/solidworks-mcp/main/install.ps1 | iex"
    ```
 
-   It puts the code in `%USERPROFILE%\solidworks-mcp` (or updates it), creates `.venv`, installs the requirements, self-tests the server (52 tools, including Design Studio), registers `solidworks` in Claude Desktop and in Claude Code (`claude mcp add --scope user`) and copies the skill to `~/.claude/skills/solidworks-design`. The first run takes a few minutes; success ends with `All set`.
+   It puts the code in `%USERPROFILE%\solidworks-mcp` (or updates it), creates `.venv`, installs the requirements, self-tests the server (23 listed tools; `SOLIDWORKS_MCP_TOOLS=full` lists all 58), registers `solidworks` in Claude Desktop and in Claude Code (`claude mcp add --scope user`) and copies the skill to `~/.claude/skills/solidworks-design`. The first run takes a few minutes; success ends with `All set`.
    - If it reports `Python 3.10 or newer (64-bit) was not found`, ask the user, then install Python 3.13 with winget and continue:
      `powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/hayward2007/solidworks-mcp/main/install.ps1))) -InstallPython"`
    - Other options go in the same place: `-InstallDir <path>`, `-NoClaudeDesktop`, `-NoClaudeCode`, `-NoSkill`, `-Uninstall`.
@@ -105,7 +119,7 @@ The server has to run on the user's Windows PC next to SolidWorks; never install
 
 SolidWorks MCP Server는 Claude 같은 AI 에이전트가 SolidWorks를 직접 조작하게 해 주는 [Model Context Protocol](https://modelcontextprotocol.io/) 서버예요. 메뉴를 클릭하는 대신 만들고 싶은 형상을 말로 설명하면, Claude가 SolidWorks COM API로 파트를 만들고 스케치를 그리고 피처를 추가해요.
 
-- 도구 52개 (CAD·검증 35 + Design Studio 17): 연결, 문서, 스케치, 피처, 유틸리티, SolidWorks API를 직접 실행하는 `execute_python`, 검증(Text-to-CAD), 설계 지식 검색, 기어 생성, 토폴로지 최적화
+- 도구 58개 (기본으로 보이는 것 23개): Python 가설계, 버전 관리, 근거 있는 도면, SolidWorks API를 직접 실행하는 `execute_python`, 검증, 설계 지식 검색, 기어 생성, 토폴로지 최적화, 문서·스케치·피처 도구
 - 에이전트용 작업 규칙(토큰 절약, 설계 근거)이 매 세션 자동 적용돼요
 - SolidWorks 2023–2025 지원, 설치 경로 자동 탐지(레지스트리)
 - 단위: mm, cm, m, inch, ft (기본 mm)
@@ -128,6 +142,9 @@ SolidWorks MCP Server는 Claude 같은 AI 에이전트가 SolidWorks를 직접 �
 | 에이전트 가이드 | 작업 흐름, 토큰 절약, 근거 규칙을 서버 instructions로 매 세션 자동 적용해요. |
 | 설계 스킬 | `skills/solidworks-design`: Cowork처럼 서버 instructions를 넘기지 않는 클라이언트에서도 같은 작업 규칙을 불러오는 Claude 스킬이에요. 도구 설명에도 `knowledge_get("agent-guide")` 안내를 넣었어요. |
 | 출력 토큰 절감 | `execute_python` 결과 중복 제거, JSON 압축 출력(한글을 `\u` 이스케이프 없이), 트레이스백을 스크립트 부분만 남겨요. |
+| v5 토큰 절감 | 도구 설명 약 9,500 → 3,800 토큰(새 도구 포함), 일상 모델링 규칙은 `agent-guide` 한 장(약 900토큰), `design_context` compact는 약 11,000 → 4,200토큰 (글자 수로 낸 추정). |
+| v5 안정성 | 오래 걸리는 호출은 45초 뒤 작업으로 바뀌고 `job_result`로 받아요. 서버 프로세스가 여러 개여도 한 번에 하나만 SolidWorks를 써요. `execute_python(document=…)`은 다른 문서가 활성일 때 실행하지 않아요. |
+| v5 수정 | 한국어 SolidWorks에서 실패하던 `create_new_part`(템플릿 이름), 인자 수가 틀려 항상 실패하던 `fillet_edges`·`chamfer_edges`, 큰 모델에서 1분 넘게 걸리던 `verify_model`의 면·모서리 분류. |
 
 ### 요구 사항
 
@@ -135,9 +152,9 @@ SolidWorks MCP Server는 Claude 같은 AI 에이전트가 SolidWorks를 직접 �
 - SolidWorks 2023–2025 (설치 및 라이선스 필요)
 - Python 3.10 이상(64비트): python.org 설치판 또는 Python Install Manager(`py`) 모두 돼요. 없으면 설치 스크립트가 winget으로 Python 3.13을 설치해 줄 수 있어요
 - Claude Desktop 또는 Claude Code
-- 처음 설치할 때 인터넷 연결 (pip 패키지 다운로드, 토폴로지 최적화용 numpy·scipy 포함 약 60 MB)
+- 처음 설치할 때 인터넷 연결 (pip 패키지 다운로드, 토폴로지 최적화용 numpy·scipy와 가설계 커널 포함 약 110 MB)
 
-검증 환경: SolidWorks 2025 (revision 33.5.0, 한국어 UI), Python 3.14.7, Claude Desktop (Windows, Microsoft Store/MSIX 설치판).
+검증 환경: SolidWorks 2025 (revision 33.5.0, 한국어 UI), Python 3.14.7, Claude Desktop (Windows, Microsoft Store/MSIX 설치판). v5의 새 기능은 아직 SolidWorks 대역(stand-in)에서만 시험했어요. PC에서 `.venv\Scripts\python.exe -m solidworks_mcp.native_check`를 돌리면 실제 SolidWorks의 새 문서에서 한 번에 확인해요.
 
 ### 빠른 시작
 
@@ -164,8 +181,8 @@ Claude의 설정(Settings) → 개발자(Developer)에서 `solidworks` 서버가
 1. 코드를 받아요: `%USERPROFILE%\solidworks-mcp`에 `git clone`(git이 없으면 GitHub ZIP)하고, 이미 있으면 업데이트해요. 저장소 안의 `setup_windows.bat`으로 실행하면 그 폴더를 그대로 써요.
 2. 64비트 Python 3.10 이상을 찾아요: `py -0p` 목록 → `py -3` → PATH의 `python` → `%LOCALAPPDATA%\Python\pythoncore-3.*`, `%LOCALAPPDATA%\Programs\Python\Python3*`, `%ProgramFiles%\Python3*` 순서예요. numpy·scipy·pywin32 휠이 있는 3.10–3.14 중 가장 새 버전을 골라요. 없으면 winget으로 Python 3.13을 설치할지 물어봐요(`-InstallPython`이면 묻지 않고 설치).
 3. 프로젝트 폴더에 가상환경 `.venv`를 만들어요 (이미 있으면 다시 써요).
-4. `requirements.txt`를 설치해요 (`mcp` 1.x, `pywin32`, `python-dotenv`, `Pillow`, `numpy`, `scipy`).
-5. 서버 자가 진단: Claude Desktop과 같은 방식(stdio)으로 서버를 띄워서 MCP 초기화와 도구 목록(51개)을 확인해요.
+4. `requirements.txt`를 설치해요 (`mcp` 1.x, `pywin32`, `python-dotenv`, `Pillow`, `numpy`, `scipy`, 가설계용 `cadquery-ocp-novtk`).
+5. 서버 자가 진단: Claude Desktop과 같은 방식(stdio)으로 서버를 띄워서 MCP 초기화와 도구 목록(기본 23개)을 확인해요.
 6. Claude Desktop 설정 파일에 `solidworks` 서버를 등록해요. 다른 서버와 설정은 그대로 두고, 바꾸기 전에 `claude_desktop_config.json.bak-날짜-시간` 백업을 만들어요. Microsoft Store(MSIX) 설치판의 설정 위치도 함께 갱신해요.
 7. Claude Code(`claude` CLI)가 있으면 `claude mcp add --scope user`로 등록하고 설계 스킬을 `~/.claude/skills/solidworks-design`에 복사해요. Claude Desktop·claude.ai에 올릴 `dist\solidworks-design.zip`도 만들어요.
 8. 화면에 나온 내용을 `setup_mcp.log`에 저장해요.
@@ -231,30 +248,37 @@ Claude는 보통 `create_sketch` → `draw_*` → `close_sketch` → `extrude_sk
 
 짧거나 모호한 요청도 에이전트가 사양으로 정리하고, 모델을 직접 보고 재면서 빠르게 반복하게 하는 흐름이에요. 서버 instructions(`solidworks_mcp/instructions.md`)로 매 세션 자동 적용돼요(Cowork는 `solidworks-design` 스킬로).
 
-1. **사양 정리**: 목적, 기준 좌표계, 보호 인터페이스, 크기, 연결부, 하중·동작, 공정·재료를 충분히 구체화해요. 길이 제한은 없어요. 모든 수치에 근거를 붙여요. 순서는 [req] 요구 사항·기존 형상 > [std] 규격 > [calc] 계산 > [cat] 카탈로그·확인된 미스미 품번 > [dfm] 공정 규칙 > [heur] 경험칙 > [neutral] 근거가 없을 때의 중립값(대칭, 1:1, 같은 간격, R10 표준수, 정수 mm)이에요.
-2. **필요한 지식만 조회**: `design_context(mode="quality")`로 정책과 관련 근거를 읽어요. 기존 `knowledge_search`/`knowledge_get`도 사용할 수 있어요.
-3. **단계별 모델링**: 단계마다 `execute_python` 한 번, 파라미터는 스크립트 맨 위에 둬요.
-4. **매 단계 검증**: `model_report`(오류·바디·치수·질량). 형상·외형 판단에 충분한 `render_views`와 단면을 확보해요. 어셈블리는 `check_interference`.
-5. **품질 게이트**: 재생성 오류 없음, 의도한 바디 수, 사양 치수 일치, 의도치 않은 간섭 없음, 공정 규칙 충족. 통과해야 다음 단계로 넘어가요.
-6. **짧은 보고**: 핵심 치수와 근거, 검증 수치, 다음 선택지 최대 3개.
+1. **사양 정리**: 목적, 크기, 상대 부품과 볼트 배열, 하중, 공정·재료. 자유롭게 고르는 치수는 끝자리를 0 또는 5로 하고(10 mm 이상은 5 mm, 1~10 mm는 0.5 mm 단위), 그 밖의 값에는 근거를 붙여요: [req] 요구·기존 형상 > [measured] 실측 > [std] 규격 > [calc] 계산 > [cat] 카탈로그.
+2. **Python 가설계**: `design_preview(action="check")`로 그림과 질량, 가장 얇은 벽을 보고 사용자가 확인해요. 여기까지는 SolidWorks가 필요 없어요.
+3. **SolidWorks에 만들기**: `action="build"`가 같은 사양으로 피처를 만들어요. 스케치는 모두 완전 구속되고, 파라미터는 전역 변수가 돼요. 사양으로 표현하기 어려운 형상은 STEP으로 확인하고 `execute_python`으로 단계별로 모델링해요.
+4. **검증**: `verify_model`(재생성 오류, 바디 수, 완전 구속, 0/5 단위, 목표값). 어셈블리는 간섭까지 봐요.
+5. **버전 저장**: `design_revision(action="save", message="왜 바꿨는지")`. 비교는 `diff`, 되돌리기는 `restore`.
+6. **도면**: `design_drawing(action="plan")`으로 공차마다 이유를 확인하고 `create`로 도면과 PDF를 만들어요.
 
-품질 우선: 치수·근거·가정·시각 증거를 유지하고 불필요한 반복만 줄여요. 제품 개선은 대안 3개, 정량·외형 평가, 검토 패킷과 사용자 검토를 거쳐요. 기존 노트의 표준 태그는 원문 확인을 대신하지 않아요. 자세한 내용은 [knowledge/agent-guide.md](knowledge/agent-guide.md), 근거 규칙은 [knowledge/design-policy.md](knowledge/design-policy.md)에 있어요.
+제품 개선처럼 정식 검토가 필요한 일은 Design Studio(대안 3개, 정량·외형 평가, 검토 패킷, 사용자 검토)를 써요. 자세한 내용은 [knowledge/agent-guide.md](knowledge/agent-guide.md), 근거 규칙은 [knowledge/design-policy.md](knowledge/design-policy.md)에 있어요.
 
 ### 도구 목록
 
-길이 인자가 있는 도구는 모두 선택 인자 `unit`(mm, cm, m, inch, ft)을 받아요. 비우면 기본 단위(기본 mm)를 써요.
+**굵은** 도구가 기본 목록에 보이는 23개예요. 나머지는 `more_tools`로 불러요: 인자 없이 부르면 이름 목록, `name`만 주면 인자 설명, `name`과 `arguments`를 주면 실행이에요.
+길이 인자가 있는 스케치·피처 도구는 선택 인자 `unit`(mm, cm, m, inch, ft)을 받아요. 비우면 기본 단위(기본 mm)를 써요.
 
 | 분류 | 도구 | 하는 일 | 주요 인자 |
 |---|---|---|---|
+| 가설계 | **`design_preview`** | Python으로 형상 확인(그림, 질량, 벽 두께, 0/5 단위) → 네이티브 피처 생성 → 비교 | `action`: check / build / compare, `spec` 또는 `step`, `design_id`, `folder`, `save_path` |
+| 버전 | **`design_revision`** | 저장, 비교, 되돌리기, 확정(리비전) | `action`: init / status / save / log / diff / restore / release, `version`, `mode`: copy / values / replace / feature |
+| 도면 | **`design_drawing`** | 공차 계획(이유 필수)과 근거표, 도면·PDF 생성 | `action`: plan / create, `tolerances`, `datums`, `process` |
+| 공통 | **`job_result`** | `[RUNNING]`으로 끝난 호출의 결과 받기 | `job` |
+| 공통 | **`more_tools`** | 목록에 없는 도구의 이름·인자 보기와 실행 | `name`, `arguments` |
+| 스케치 | `sketch_audit` | 완전 구속되지 않은 스케치와 0/5가 아닌 치수 찾기, 구속 채우기 | `fix`, `sketches` |
 | 연결 | `connect_solidworks` | 실행 중인 SolidWorks에 연결 (꺼져 있으면 실행) | - |
 | 연결 | `get_solidworks_info` | 설치 정보 (버전, 경로, 템플릿) | - |
-| 문서 | `create_new_part` | 새 파트 | - |
-| 문서 | `create_new_assembly` | 새 어셈블리 | - |
-| 문서 | `open_document` | 파일 열기 | `filepath` (필수) |
-| 문서 | `save_document` | 저장 (경로를 주면 다른 이름으로 저장) | `filepath` |
-| 문서 | `close_document` | 활성 문서 닫기 | `save` (기본 false) |
+| 문서 | **`create_new_part`** | 새 파트 (가설계를 먼저 확인) | `skip_preview`: 건너뛰는 이유 |
+| 문서 | **`create_new_assembly`** | 새 어셈블리 | - |
+| 문서 | **`open_document`** | 파일 열기 | `filepath` (필수) |
+| 문서 | **`save_document`** | 저장 (경로를 주면 다른 이름으로 저장) | `filepath` |
+| 문서 | **`close_document`** | 활성 문서 닫기 | `save` (기본 false) |
 | 문서 | `get_document_info` | 활성 문서 이름, 경로, 종류 | - |
-| 문서 | `list_open_documents` | 열린 문서 목록 | - |
+| 문서 | **`list_open_documents`** | 열린 문서 목록 | - |
 | 스케치 | `create_sketch` | 기본 평면에 스케치 시작 | `plane`: Front / Top / Right (= 정면 / 윗면 / 우측면) |
 | 스케치 | `create_sketch_on_face` | 3D 좌표로 고른 면 위에 스케치 | `x`, `y`, `z` |
 | 스케치 | `draw_line` | 선 | `x1`, `y1`, `x2`, `y2` |
@@ -270,17 +294,17 @@ Claude는 보통 `create_sketch` → `draw_*` → `close_sketch` → `extrude_sk
 | 피처 | `chamfer_edges` | 선택한 모서리에 모따기 | `distance`, `angle` |
 | 피처 | `list_features` | 피처 트리 목록 (이름, 종류, 억제 여부) | - |
 | 유틸 | `set_units` | 기본 단위 변경 | `unit`: mm / cm / m / inch |
-| 유틸 | `execute_python` | SolidWorks API를 쓰는 Python 코드 실행 (도우미 주입) | `code`, `report` |
-| 검증 | `model_report` | 활성 문서 요약: 재생성 오류, 피처, 바디, 경계 상자(mm), 부피, 질량, 재질 | - |
-| 검증 | `render_views` | 표준 뷰를 작은 라벨 이미지 하나로 (스케치·평면 숨김, 사용자 뷰 복원) | `views`, `size`(기본 384), `hide_references` |
-| 검증 | `export_model` | STEP, STL, 3MF, IGES, Parasolid 등으로 사본 저장 | `format`(기본 step), `path` |
+| 유틸 | **`execute_python`** | SolidWorks API를 쓰는 Python 코드 실행 (도우미 주입) | `code`, `document`, `report`, `skip_preview` |
+| 검증 | **`model_report`** | 활성 문서 요약: 재생성 오류, 피처, 바디, 경계 상자(mm), 부피, 질량, 재질 | - |
+| 검증 | **`render_views`** | 표준 뷰를 작은 라벨 이미지 하나로 (스케치·평면 숨김, 사용자 뷰 복원) | `views`, `size`(기본 384), `hide_references` |
+| 검증 | **`export_model`** | STEP, STL, 3MF, IGES, Parasolid 등으로 사본 저장 | `format`(기본 step), `path` |
 | 검증 | `check_interference` | 어셈블리 부품 사이 간섭 부피(mm³) | - |
-| 검증 | `verify_model` | 표준 검증 배터리(V1 파트, V2 어셈블리): 값·불확도·한계·통과 고정 행, 간섭 허용치, 자유·과구속 부품, 다른 열린 창, 이슈 후보 | `targets`, `allow`, `parked` |
-| 지식 | `knowledge_search` | 설계 지식 베이스 검색 (한글·영어 키워드) | `query`, `limit` |
-| 지식 | `knowledge_get` | 섹션 하나, 주제 전체, 또는 `index` | `id` |
-| 기어 | `gear_design` | 기어 치수, 전위, 중심거리, 물림률, 간섭 경고 계산 (CAD 없이) | `kind`, `module`, `teeth` |
-| 기어 | `create_gear` | 기어를 네이티브 피처로 만들고 자가 검증 (짝 기어와 물림 검사 선택) | `type`, `module`, `teeth`, `build_mate` |
-| 최적화 | `topology_optimize` | 2D/3D 위상 최적화(강성, 열전도+대류, 복합) 시작·확인, 최대 하중·열의 2배 설계와 체결부 검토, 결과로 파트 생성 | `problem` 또는 `tpd`, `job`, `build` |
+| 검증 | **`verify_model`** | 표준 검증 배터리(V1 파트, V2 어셈블리): 값·불확도·한계·통과 고정 행, 간섭 허용치, 자유·과구속 부품, 다른 열린 창, 이슈 후보 | `targets`, `allow`, `parked` |
+| 지식 | **`knowledge_search`** | 설계 지식 베이스 검색 (한글·영어 키워드) | `query`, `limit` |
+| 지식 | **`knowledge_get`** | 섹션 하나, 주제 전체, 또는 `index` | `id` |
+| 기어 | **`gear_design`** | 기어 치수, 전위, 중심거리, 물림률, 간섭 경고 계산 (CAD 없이) | `kind`, `module`, `teeth` |
+| 기어 | **`create_gear`** | 기어를 네이티브 피처로 만들고 자가 검증 (짝 기어와 물림 검사 선택) | `type`, `module`, `teeth`, `build_mate` |
+| 최적화 | **`topology_optimize`** | 2D/3D 위상 최적화(강성, 열전도+대류, 복합) 시작·확인, 최대 하중·열의 2배 설계와 체결부 검토, 결과로 파트 생성 | `problem` 또는 `tpd`, `job`, `build` |
 
 `fillet_edges`와 `chamfer_edges`는 모서리가 먼저 선택돼 있어야 해요. SolidWorks에서 직접 고르거나 `execute_python`으로 선택하세요.
 
@@ -289,7 +313,7 @@ Claude는 보통 `create_sketch` → `draw_*` → `close_sketch` → `extrude_sk
 기본 도구로 안 되는 작업(로프트, 패턴, 어셈블리 메이트, 질량 특성, 이미지 저장 등)은 `execute_python`으로 SolidWorks API를 직접 쓸 수 있어요.
 
 - 쓸 수 있는 변수: `sw`(SldWorks.Application), `doc`(활성 문서), `automation`(서버의 SolidWorksAutomation 객체), `win32com`, `pythoncom`, `math`, `os`, `json`
-- 주입되는 도우미: `val`, `call`, `arr`, `strings`, `byref_int`, `byref_bool`, `select`(SelectByID2), `plane("front"/"top"/"right")`(한국어 평면 이름 자동), `feats()`, `feat(이름)`, `active()`, `report()`, `render(뷰)`, `store`(호출 사이에 유지되는 dict), `mm`(0.001), `deg`(π/180)
+- 주입되는 도우미: `Sketch`(완전 구속 스케치), `native`(돌출·컷·필렛·모따기·패턴·모서리 선택), `new_document`, `val`, `call`, `put`, `arr`, `strings`, `byref_int`, `byref_bool`, `select`(SelectByID2), `plane("front"/"top"/"right")`(한국어 평면 이름 자동), `feats()`, `feat(이름)`, `active()`, `report()`, `render(뷰)`, `store`(호출 사이에 유지되는 dict), `mm`(0.001), `deg`(π/180)
 - `print()` 출력과 `result` 변수 값이 결과로 돌아와요. `report: true`로 부르면 실행 뒤 모델 요약이 붙고, `render()`는 이미지를 결과에 붙여요.
 - 코드는 이 PC에서 그대로 실행되니까, 믿을 수 있는 요청에만 쓰세요.
 
@@ -301,12 +325,12 @@ SolidWorks 2025는 late binding으로 연결돼서 COM 호출에 주의할 점�
 4. **한국어 SolidWorks**에서는 기본 평면과 원점 이름이 `정면`, `윗면`, `우측면`, `원점`이에요. 표준 뷰는 이름 대신 번호를 쓰세요. 예: `doc.ShowNamedView2("", 7)` (등각 보기).
 
 ```python
-P = dict(w=60.0, h=40.0, t=8.0)          # w, h [req]; t [neutral, R10]
-sm = doc.SketchManager
-select(doc, plane("top"), "PLANE")       # 한국어 UI에서도 "윗면"을 찾아요
-call(sm, "InsertSketch", True)
-call(sm, "CreateCenterRectangle", 0, 0, 0, P["w"] / 2 * mm, P["h"] / 2 * mm, 0)
-call(sm, "InsertSketch", True)
+P = dict(w=60, h=40, t=5)                # w, h [req]; t는 0/5 단위
+with Sketch(sw, doc, "top", "plate sketch") as s:      # mm, 끝나면 완전 구속
+    s.rectangle((0, 0), (P["w"], P["h"]))
+    s.circle((0, 0), 10)
+call(s.feature, "Select2", False, 0)
+native.extrude(doc, P["t"] * mm).Name = "plate"
 result = report()                        # 오류, 바디, 경계 상자, 질량
 ```
 
@@ -316,8 +340,11 @@ result = report()                        # 오류, 바디, 경계 상자, 질량
 
 | 주제 | 파일 | 내용 |
 |---|---|---|
-| 에이전트 가이드 | `agent-guide.md` | 작업 흐름, 토큰 절약, 품질 게이트, 보고 형식 |
-| 설계 정책 | `design-policy.md` | 근거 순서, 중립 기본값(대칭·1:1·표준수), 안전율, 형상 기본값 |
+| 에이전트 가이드 | `agent-guide.md` | 일상 작업에 필요한 한 장: 흐름, 숫자·스케치 규칙, 출력 규칙, 도우미 |
+| 가설계 | `predesign.md` | 사양 형식과 예제, 0/5 규칙, 네이티브 치수 이름 |
+| 버전 관리 | `revisions.md` | 실무(PDM)와 소규모 팀의 방식, design_revision 사용법 |
+| 도면과 공차 | `drawings.md` | 공차를 넣는 기준, 이유 검사, ISO 2768 현황 |
+| 설계 정책 | `design-policy.md` | 근거 순서, 중립 기본값(대칭·1:1·0/5 단위), 안전율, 형상 기본값 |
 | 기어 | `gears.md` | 종류 선정, 스퍼·헬리컬·베벨·스파이럴 베벨·웜·유성 공식, 강도, 검증된 모델링 방법 |
 | 베어링 | `bearings.md` | 종류, 68xx·69xx·60xx·62xx 치수, 수명, 끼워맞춤, 숄더 |
 | 체결 | `fasteners.md` | 피치·탭 드릴, ISO 273 구멍, 카운터보어, 체결 길이, 토크, 핀 |
@@ -383,11 +410,18 @@ result = report()                        # 오류, 바디, 경계 상자, 질량
 | `connection_retry_interval` | `5` | 연결 재시도 간격(초) |
 | `max_retries` | `3` | 연결 재시도 횟수 |
 | `default_unit` | `"mm"` | 기본 길이 단위 |
+| `tools` | `"compact"` | 도구 목록: `compact`(23개) 또는 `full`(58개). 환경 변수 `SOLIDWORKS_MCP_TOOLS`가 우선 |
 | `log_level` | `"INFO"` | 로그 수준 (DEBUG, INFO, WARNING, ERROR) |
 | `log_file` | `"solidworks_mcp.log"` | 로그 파일 이름 (`solidworks_mcp` 폴더 안) |
 | `default_extrude_depth`, `default_fillet_radius`, `default_chamfer_distance`, `default_circle_radius` | `10`, `2`, `2`, `25` | 인자를 생략했을 때 쓰는 값(mm) |
 
+환경 변수: `SOLIDWORKS_MCP_PREVIEW=off`(가설계 확인 끄기), `SOLIDWORKS_MCP_LEASE=off`(프로세스 간 순서 끄기), `SOLIDWORKS_MCP_HOME`(가설계 결과와 상태를 두는 폴더, 기본 `%USERPROFILE%\.solidworks_mcp`).
+
 ### 문제 해결
+
+**응답이 `[PREVIEW]`, `[RUNNING]`, `[BUSY]`, `[WRONG DOCUMENT]`로 시작해요**: 오류가 아니라 순서 안내예요. 차례로 가설계를 먼저 확인, `job_result`로 결과 받기, 다른 프로그램이 SolidWorks를 놓을 때까지 기다리기, 맞는 문서를 활성화하기예요.
+
+**`the pre-design kernel is not installed`**: `.venv\Scripts\python.exe -m pip install cadquery-ocp-novtk` (약 48 MB)
 
 **Claude에 SolidWorks 도구가 안 보여요**
 
@@ -423,6 +457,8 @@ SolidWorks 지원을 가장 먼저 해요. 진행 순서:
 - [x] **기어 생성기**: 스퍼, 헬리컬, 헤링본, 내접, 랙, 직선·스파이럴 베벨, 웜·웜휠 (규격 공식, 부피·물림 자가 검증)
 - [x] **토폴로지 최적화**: 2D/3D 강성·컴플라이언트 메커니즘 (ToPy 포팅), 2D 결과는 돌출 파트로
 - [x] **열·복합 위상 최적화**: 열전도 + 대류 경계, 최대 하중·열의 2배 설계, 체결부 자동 처리와 검토, 자동 부피율
+- [x] **v5 가설계·버전 관리·완전 구속·도면**: `design_preview`, `design_revision`, `design_drawing`, `sketch_audit`
+- [ ] **v5 기능의 SolidWorks 실기 검증**(`native_check`)과 기하공차 프레임(특징 제어 틀) 자동 배치
 - [x] **표준 검증과 워크플로**: `verify_model`(V1 파트, V2 어셈블리), 어셈블리 가이드, 설계-모델링-검증 플라이휠
 - [ ] **가공 최적화 모드**: 2.5D 밀링·공구 반경·벽/바닥 두께 제약 (조사 완료, `topology-optimization.md`의 계획 참고)
 - [ ] **유성기어 어셈블리 자동 배치**와 3D 최적화 결과의 리모델링 보조
@@ -442,6 +478,14 @@ Solidworks-MCP/
 ├── knowledge/                 # 설계 지식 베이스 (Markdown 노트)
 ├── solidworks_mcp/
 │   ├── server.py              # MCP 도구 정의와 처리
+│   ├── toolset.py, actions.py # 보이는 도구 선택과 새 도구 정의, 새 도구의 동작
+│   ├── runtime.py             # SolidWorks 전용 스레드, 긴 작업, 프로세스 간 순서
+│   ├── predesign/             # 가설계: spec(사양), solid(OCP 커널), render(그림), sheet(도면 초안), build(네이티브 피처)
+│   ├── revision/              # 버전 관리: store(저장소), capture(피처·치수 읽기), diff, service
+│   ├── constraints.py         # 완전 구속 스케치와 검사
+│   ├── sizes.py               # 0/5 단위 규칙
+│   ├── tolerances.py, drawing.py   # ISO 286 공차·이유 검사, 도면
+│   ├── native.py              # 인자가 긴 SolidWorks 피처 호출
 │   ├── instructions.md        # 매 세션 에이전트에게 주는 작업 규칙
 │   ├── verification.py        # model_report, render_views, export_model, check_interference
 │   ├── knowledge.py           # 지식 베이스 검색
@@ -494,7 +538,7 @@ MIT 라이선스예요 ([LICENSE](LICENSE)). 원본 프로젝트: [alisamsam/Sol
 
 SolidWorks MCP Server is a [Model Context Protocol](https://modelcontextprotocol.io/) server that lets an AI agent such as Claude drive SolidWorks. Instead of clicking through menus, you describe the geometry you want and Claude builds it through the SolidWorks COM API: parts, sketches and features.
 
-- 52 tools (35 CAD and verification + 17 Design Studio): connection, documents, sketches, features, utilities, `execute_python` for direct SolidWorks API access, verification (text-to-CAD), design-knowledge search, gear generation and topology optimization
+- 58 tools, 23 of them listed by default: Python pre-design, version control, drawings with reasoned tolerances, `execute_python` for direct SolidWorks API access, verification, design-knowledge search, gears, topology optimization, documents, sketches and features
 - Agent working rules (token budget, design rationale) are applied automatically in every session
 - SolidWorks 2023–2025, installation auto-detected from the registry
 - Units: mm, cm, m, inch, ft (default mm)
@@ -517,6 +561,13 @@ SolidWorks MCP Server is a [Model Context Protocol](https://modelcontextprotocol
 | Agent guide | Workflow, token rules and rationale policy are sent as MCP server instructions in every session. |
 | Design skill | `skills/solidworks-design`: a Claude skill that brings the same working rules to clients that do not pass server instructions on, such as Cowork. The tool descriptions also point to `knowledge_get("agent-guide")`. |
 | Fewer output tokens | No duplicated `execute_python` output, compact JSON without `\u` escapes, tracebacks trimmed to the script frames. |
+| v5 pre-design | `design_preview`: exact solid in Python from a short spec (picture, mass, thinnest wall, STEP) before SolidWorks; then native features from the same spec, each compared with the preview. |
+| v5 versions | `design_revision`: save with a reason, compare by dimension and feature, go back; releases only on the user's words. |
+| v5 sketches and numbers | Generated sketches are fully defined with named dimensions; freely chosen sizes end in 0 or 5, others need a basis and a reason. |
+| v5 drawings | `design_drawing`: only the tolerances a function needs, each with its reason and computed numbers, reason table on sheet 2; a draft (PNG, PDF) from the pre-design before SolidWorks. |
+| v5 tokens | Tool list about 9,500 -> 3,800 tokens including the new tools, one short guide for routine work (about 900), compact `design_context` about 11,000 -> 4,200 (estimated from character counts). |
+| v5 stability | Calls longer than 45 s become jobs (`job_result`), one server process drives SolidWorks at a time, `execute_python(document=...)` refuses to run on another document. |
+| v5 fixes | `create_new_part` on localized installs, `fillet_edges` and `chamfer_edges` (wrong argument counts), face and edge classification that made `verify_model` take over a minute on large models. |
 
 ### Requirements
 
@@ -524,9 +575,9 @@ SolidWorks MCP Server is a [Model Context Protocol](https://modelcontextprotocol
 - SolidWorks 2023–2025, installed and licensed
 - Python 3.10 or newer (64-bit): the python.org installer or the Python Install Manager (`py`). Without one, the installer can install Python 3.13 with winget
 - Claude Desktop or Claude Code
-- Internet access for the first install (pip packages, about 60 MB including numpy and scipy for topology optimization)
+- Internet access for the first install (pip packages, about 110 MB including numpy and scipy for topology optimization and the pre-design kernel)
 
-Tested with SolidWorks 2025 (revision 33.5.0, Korean UI), Python 3.14.7 and Claude Desktop for Windows (Microsoft Store/MSIX build).
+Tested with SolidWorks 2025 (revision 33.5.0, Korean UI), Python 3.14.7 and Claude Desktop for Windows (Microsoft Store/MSIX build). The new v5 features have only been tested on a stand-in for SolidWorks so far; `.venv\Scripts\python.exe -m solidworks_mcp.native_check` runs all of them on the real one, in new documents.
 
 ### Quick start
 
@@ -553,8 +604,8 @@ In Claude, Settings → Developer should show the `solidworks` server as running
 1. Gets the code: `git clone` into `%USERPROFILE%\solidworks-mcp` (the GitHub ZIP when git is missing), or updates an existing copy. Started from `setup_windows.bat` inside a copy of the repository, it uses that folder as it is.
 2. Finds a 64-bit Python 3.10+: the `py -0p` list, `py -3`, `python` on PATH, then `%LOCALAPPDATA%\Python\pythoncore-3.*`, `%LOCALAPPDATA%\Programs\Python\Python3*` and `%ProgramFiles%\Python3*`. It picks the newest of 3.10–3.14, which numpy, scipy and pywin32 ship wheels for. Without one it offers to install Python 3.13 with winget (`-InstallPython` installs it without asking).
 3. Creates a virtual environment in `.venv` inside the project folder (reuses a working one).
-4. Installs `requirements.txt` (`mcp` 1.x, `pywin32`, `python-dotenv`, `Pillow`, `numpy`, `scipy`).
-5. Self-test: starts the server over stdio, exactly like Claude Desktop does, and checks the MCP handshake and the tool list (52 tools).
+4. Installs `requirements.txt` (`mcp` 1.x, `pywin32`, `python-dotenv`, `Pillow`, `numpy`, `scipy`, and `cadquery-ocp-novtk` for the pre-design).
+5. Self-test: starts the server over stdio, exactly like Claude Desktop does, and checks the MCP handshake and the tool list (23 by default).
 6. Registers the `solidworks` server in Claude Desktop's config. Other servers and settings are kept, and a `claude_desktop_config.json.bak-date-time` backup is written before any change. The Microsoft Store (MSIX) config location is updated too.
 7. If Claude Code (the `claude` CLI) is installed, registers the server with `claude mcp add --scope user` and copies the design skill to `~/.claude/skills/solidworks-design`. It also writes `dist\solidworks-design.zip` for uploading the skill to Claude Desktop / claude.ai.
 8. Saves everything it printed to `setup_mcp.log`.
@@ -620,30 +671,37 @@ Claude typically chains `create_sketch` → `draw_*` → `close_sketch` → `ext
 
 A loop that lets the agent turn short or vague requests into a spec, then build, look and measure, and iterate quickly. It is sent to the agent in every session as the server instructions (`solidworks_mcp/instructions.md`); in Cowork the `solidworks-design` skill brings it in.
 
-1. **Spec**: purpose, datums, protected interfaces, envelope, loads/motion, process and material in sufficient detail; no length cap. Every number gets a basis, in this order: [req] requirement or existing geometry > [std] standard > [calc] calculation > [cat] catalogue or user-verified MISUMI part > [dfm] process rule > [heur] rule of thumb > [neutral] a neutral value when nothing else applies (symmetry, 1:1, equal spacing, R10 preferred numbers, whole mm).
-2. **Retrieve justified context**: `design_context(mode="quality")`; legacy search/get remain available.
-3. **Build in stages**: one `execute_python` call per stage, parameters at the top of the script.
-4. **Verify every stage**: `model_report` (errors, bodies, box, mass), sufficient orthographic/section/material `render_views`, `check_interference` for assemblies.
-5. **Quality gate**: no rebuild errors, intended body count, dimensions match the spec, no unintended interference, process rules met, before moving on.
-6. **Short report**: key dimensions with their basis, check numbers, at most 3 next options.
+1. **Specify**: purpose, envelope, mating parts and bolt patterns, loads, process, material. Freely chosen sizes end in 0 or 5 (5 mm steps from 10 mm up, 0.5 mm from 1 to 10 mm); any other value carries a basis: [req] requirement or existing geometry > [measured] > [std] standard > [calc] calculation > [cat] catalogue.
+2. **Pre-design in Python**: `design_preview(action="check")` shows the shape, mass and thinnest wall; the user agrees. SolidWorks is not needed yet.
+3. **Build**: `action="build"` makes native features from the same spec, with fully defined sketches and the parameters as global variables. Shapes the spec cannot express are checked as STEP and modelled in stages with `execute_python`.
+4. **Verify**: `verify_model` (rebuild errors, bodies, fully defined sketches, 0/5 numbers, targets; interference for assemblies).
+5. **Save a version**: `design_revision(action="save", message="why")`; `diff` compares, `restore` goes back.
+6. **Draw**: `design_drawing(action="plan")` checks the reason of every tolerance, `create` makes the drawing and PDF.
 
-Quality before compression: retain numerical and visual evidence, sources and assumptions. Product improvement includes three alternatives, quantitative and aesthetic assessment, a review export and explicit user review. A legacy standard tag is not source verification. Details: [knowledge/agent-guide.md](knowledge/agent-guide.md); rationale rules: [knowledge/design-policy.md](knowledge/design-policy.md).
+Work that needs a formal review uses Design Studio (three alternatives, quantitative and aesthetic assessment, review packet, user review). Details: [knowledge/agent-guide.md](knowledge/agent-guide.md); rationale rules: [knowledge/design-policy.md](knowledge/design-policy.md).
 
 ### Tool reference
 
-Every tool that takes lengths also accepts an optional `unit` (mm, cm, m, inch, ft); when omitted, the default unit (mm) is used.
+The 23 tools in **bold** are listed by default. The others are behind `more_tools`: no arguments for the names, `name` for the parameters, `name` and `arguments` to run one.
+Sketch and feature tools that take lengths accept an optional `unit` (mm, cm, m, inch, ft); when omitted, the default unit (mm) is used.
 
 | Category | Tool | What it does | Main arguments |
 |---|---|---|---|
+| Pre-design | **`design_preview`** | Check a shape in Python (picture, mass, wall, 0/5 numbers), build it natively, compare | `action`: check / build / compare, `spec` or `step`, `design_id`, `folder`, `save_path` |
+| Versions | **`design_revision`** | Save, compare, go back, release | `action`: init / status / save / log / diff / restore / release, `version`, `mode`: copy / values / replace / feature |
+| Drawings | **`design_drawing`** | Tolerance plan with reasons, drawing and PDF | `action`: plan / create, `tolerances`, `datums`, `process` |
+| Common | **`job_result`** | Result of a call that answered `[RUNNING]` | `job` |
+| Common | **`more_tools`** | Names, parameters and calls of the tools that are not listed | `name`, `arguments` |
+| Sketches | `sketch_audit` | Find sketches that are not fully defined and sizes off the 0/5 grid; add missing constraints | `fix`, `sketches` |
 | Connection | `connect_solidworks` | Connect to the running SolidWorks (starts it if needed) | - |
 | Connection | `get_solidworks_info` | Installation info (version, path, templates) | - |
-| Documents | `create_new_part` | New part | - |
-| Documents | `create_new_assembly` | New assembly | - |
-| Documents | `open_document` | Open a file | `filepath` (required) |
-| Documents | `save_document` | Save (Save As when a path is given) | `filepath` |
-| Documents | `close_document` | Close the active document | `save` (default false) |
+| Documents | **`create_new_part`** | New part (after a checked preview) | `skip_preview`: reason to do without |
+| Documents | **`create_new_assembly`** | New assembly | - |
+| Documents | **`open_document`** | Open a file | `filepath` (required) |
+| Documents | **`save_document`** | Save (Save As when a path is given) | `filepath` |
+| Documents | **`close_document`** | Close the active document | `save` (default false) |
 | Documents | `get_document_info` | Active document name, path and type | - |
-| Documents | `list_open_documents` | Open documents | - |
+| Documents | **`list_open_documents`** | Open documents | - |
 | Sketches | `create_sketch` | Start a sketch on a default plane | `plane`: Front / Top / Right |
 | Sketches | `create_sketch_on_face` | Sketch on the face found at a 3D point | `x`, `y`, `z` |
 | Sketches | `draw_line` | Line | `x1`, `y1`, `x2`, `y2` |
@@ -659,17 +717,17 @@ Every tool that takes lengths also accepts an optional `unit` (mm, cm, m, inch, 
 | Features | `chamfer_edges` | Chamfer the selected edges | `distance`, `angle` |
 | Features | `list_features` | Feature tree (name, type, suppressed) | - |
 | Utilities | `set_units` | Change the default unit | `unit`: mm / cm / m / inch |
-| Utilities | `execute_python` | Run Python with SolidWorks API access (helpers injected) | `code`, `report` |
-| Verification | `model_report` | Active document summary: rebuild errors, features, bodies, bounding box (mm), volume, mass, material | - |
-| Verification | `render_views` | One small labelled image of standard views (sketches/planes hidden, user's view restored) | `views`, `size` (default 384), `hide_references` |
-| Verification | `export_model` | Save a copy as STEP, STL, 3MF, IGES, Parasolid, ... | `format` (default step), `path` |
+| Utilities | **`execute_python`** | Run Python with SolidWorks API access (helpers injected) | `code`, `document`, `report`, `skip_preview` |
+| Verification | **`model_report`** | Active document summary: rebuild errors, features, bodies, bounding box (mm), volume, mass, material | - |
+| Verification | **`render_views`** | One small labelled image of standard views (sketches/planes hidden, user's view restored) | `views`, `size` (default 384), `hide_references` |
+| Verification | **`export_model`** | Save a copy as STEP, STL, 3MF, IGES, Parasolid, ... | `format` (default step), `path` |
 | Verification | `check_interference` | Interference volumes (mm³) between assembly components | - |
-| Verification | `verify_model` | Standard verification battery (V1 part, V2 assembly): fixed rows value/uncertainty/limit/pass, interference allowances, free and over-constrained components, other open windows, issue candidates | `targets`, `allow`, `parked` |
-| Knowledge | `knowledge_search` | Search the design knowledge base (Korean or English keywords) | `query`, `limit` |
-| Knowledge | `knowledge_get` | One section, a whole topic, or `index` | `id` |
-| Gears | `gear_design` | Gear dimensions, profile shifts, centre distance, contact ratio, interference warnings (no CAD) | `kind`, `module`, `teeth` |
-| Gears | `create_gear` | Build a gear as native features and check it (optionally with its mate and a mesh check) | `type`, `module`, `teeth`, `build_mate` |
-| Optimization | `topology_optimize` | Start / poll a 2D or 3D topology optimization (stiffness, heat conduction with convection, combined) designed at 2 x maximum force and heat with joint checks, build the part from the result | `problem` or `tpd`, `job`, `build` |
+| Verification | **`verify_model`** | Standard verification battery (V1 part, V2 assembly): fixed rows value/uncertainty/limit/pass, interference allowances, free and over-constrained components, other open windows, issue candidates | `targets`, `allow`, `parked` |
+| Knowledge | **`knowledge_search`** | Search the design knowledge base (Korean or English keywords) | `query`, `limit` |
+| Knowledge | **`knowledge_get`** | One section, a whole topic, or `index` | `id` |
+| Gears | **`gear_design`** | Gear dimensions, profile shifts, centre distance, contact ratio, interference warnings (no CAD) | `kind`, `module`, `teeth` |
+| Gears | **`create_gear`** | Build a gear as native features and check it (optionally with its mate and a mesh check) | `type`, `module`, `teeth`, `build_mate` |
+| Optimization | **`topology_optimize`** | Start / poll a 2D or 3D topology optimization (stiffness, heat conduction with convection, combined) designed at 2 x maximum force and heat with joint checks, build the part from the result | `problem` or `tpd`, `job`, `build` |
 
 `fillet_edges` and `chamfer_edges` work on edges that are already selected; select them in SolidWorks or with `execute_python`.
 
@@ -678,7 +736,7 @@ Every tool that takes lengths also accepts an optional `unit` (mm, cm, m, inch, 
 For anything the basic tools do not cover (lofts, patterns, assembly mates, mass properties, image export, ...) use `execute_python` to call the SolidWorks API directly.
 
 - Available names: `sw` (SldWorks.Application), `doc` (active document), `automation` (the server's SolidWorksAutomation object), `win32com`, `pythoncom`, `math`, `os`, `json`
-- Injected helpers: `val`, `call`, `arr`, `strings`, `byref_int`, `byref_bool`, `select` (SelectByID2), `plane("front"/"top"/"right")` (localized plane names), `feats()`, `feat(name)`, `active()`, `report()`, `render(views)`, `store` (a dict kept between calls), `mm` (0.001), `deg` (π/180)
+- Injected helpers: `Sketch` (fully defined sketches), `native` (extrude, cut, fillet, chamfer, patterns, edge selection), `new_document`, `val`, `call`, `put`, `arr`, `strings`, `byref_int`, `byref_bool`, `select` (SelectByID2), `plane("front"/"top"/"right")` (localized plane names), `feats()`, `feat(name)`, `active()`, `report()`, `render(views)`, `store` (a dict kept between calls), `mm` (0.001), `deg` (π/180)
 - Whatever you `print()` and the value of `result` are returned. With `report: true` the model report is appended; `render()` attaches an image.
 - The code runs as-is on this PC, so only use it with requests you trust.
 
@@ -690,12 +748,12 @@ SolidWorks 2025 is reached through late binding, which has a few COM pitfalls:
 4. **Localized SolidWorks** uses localized names for the default planes and origin (Korean: `정면`, `윗면`, `우측면`, `원점`). Use view IDs instead of view names, for example `doc.ShowNamedView2("", 7)` for isometric.
 
 ```python
-P = dict(w=60.0, h=40.0, t=8.0)          # w, h [req]; t [neutral, R10]
-sm = doc.SketchManager
-select(doc, plane("top"), "PLANE")       # also finds the localized Top plane
-call(sm, "InsertSketch", True)
-call(sm, "CreateCenterRectangle", 0, 0, 0, P["w"] / 2 * mm, P["h"] / 2 * mm, 0)
-call(sm, "InsertSketch", True)
+P = dict(w=60, h=40, t=5)                # w, h [req]; t on the 0/5 grid
+with Sketch(sw, doc, "top", "plate sketch") as s:      # mm, fully defined at the end
+    s.rectangle((0, 0), (P["w"], P["h"]))
+    s.circle((0, 0), 10)
+call(s.feature, "Select2", False, 0)
+native.extrude(doc, P["t"] * mm).Name = "plate"
 result = report()                        # errors, bodies, box, mass
 ```
 
@@ -705,8 +763,11 @@ The agent searches the Markdown notes in `knowledge/`. Notes are written in Engl
 
 | Topic | File | Contents |
 |---|---|---|
-| Agent guide | `agent-guide.md` | workflow, token rules, quality gate, report format |
-| Design policy | `design-policy.md` | basis ladder, neutral defaults (symmetry, 1:1, preferred numbers), safety factors, geometry defaults |
+| Agent guide | `agent-guide.md` | the one note for routine work: loop, number and sketch rules, output rules, helpers |
+| Pre-design | `predesign.md` | spec format with an example, 0/5 rule, native dimension names |
+| Versions | `revisions.md` | how PDM shops and small teams work, use of design_revision |
+| Drawings and tolerances | `drawings.md` | which dimensions get a tolerance, how reasons are checked, state of ISO 2768 |
+| Design policy | `design-policy.md` | basis ladder, neutral defaults (symmetry, 1:1, 0/5 numbers), safety factors, geometry defaults |
 | Gears | `gears.md` | type selection; spur, helical, bevel, spiral bevel, worm, planetary formulas; strength; verified modeling recipe |
 | Bearings | `bearings.md` | types, 68xx/69xx/60xx/62xx dimensions, life, fits, shoulders |
 | Fasteners | `fasteners.md` | pitches and tap drills, ISO 273 holes, counterbores, engagement, torque, pins |
@@ -772,11 +833,18 @@ Edit `solidworks_mcp/config.json` to change behavior without touching code, then
 | `connection_retry_interval` | `5` | Seconds between connection retries |
 | `max_retries` | `3` | Connection retries |
 | `default_unit` | `"mm"` | Default length unit |
+| `tools` | `"compact"` | Tool list: `compact` (23) or `full` (58); the environment variable `SOLIDWORKS_MCP_TOOLS` wins |
 | `log_level` | `"INFO"` | DEBUG, INFO, WARNING or ERROR |
 | `log_file` | `"solidworks_mcp.log"` | Log file name (inside `solidworks_mcp`) |
 | `default_extrude_depth`, `default_fillet_radius`, `default_chamfer_distance`, `default_circle_radius` | `10`, `2`, `2`, `25` | Values used when an argument is omitted (mm) |
 
+Environment variables: `SOLIDWORKS_MCP_PREVIEW=off` (no pre-design required), `SOLIDWORKS_MCP_LEASE=off` (no turn-taking between server processes), `SOLIDWORKS_MCP_HOME` (folder for previews and state, default `%USERPROFILE%\.solidworks_mcp`).
+
 ### Troubleshooting
+
+**An answer starts with `[PREVIEW]`, `[RUNNING]`, `[BUSY]` or `[WRONG DOCUMENT]`**: not an error but the next step: check a pre-design first, fetch the result with `job_result`, wait until the other program releases SolidWorks, activate the right document.
+
+**`the pre-design kernel is not installed`**: `.venv\Scripts\python.exe -m pip install cadquery-ocp-novtk` (about 48 MB)
 
 **The SolidWorks tools don't show up in Claude**
 
@@ -812,6 +880,8 @@ SolidWorks support comes first. Order of work:
 - [x] **Gear generators**: spur, helical, herringbone, internal, rack, straight and spiral bevel, worm and worm wheel (standard formulas, self-checked volume and mesh)
 - [x] **Topology optimization**: 2D/3D stiffness and compliant mechanisms (ToPy port), 2D results as extruded parts
 - [x] **Thermal and combined topology optimization**: heat conduction with convection films, design at 2 x maximum force and heat, automatic joint handling and checks, automatic volume fraction
+- [x] **v5 pre-design, versions, fully defined sketches, drawings**: `design_preview`, `design_revision`, `design_drawing`, `sketch_audit`
+- [ ] **Run the v5 features on SolidWorks itself** (`native_check`), and place geometric tolerance frames automatically
 - [x] **Standard verification and workflow**: `verify_model` (V1 part, V2 assembly), assembly guide, design-model-verify flywheel
 - [ ] **Machining optimization mode**: 2.5D milling, tool radius, wall and floor thickness constraints (survey done; plan in `topology-optimization.md`)
 - [ ] **Planetary assembly placement** and help with remodelling 3D optimization results
@@ -831,6 +901,14 @@ Solidworks-MCP/
 ├── knowledge/                 # design knowledge base (Markdown notes)
 ├── solidworks_mcp/
 │   ├── server.py              # MCP tool definitions and handlers
+│   ├── toolset.py, actions.py # which tools are listed; definitions and behaviour of the v5 tools
+│   ├── runtime.py             # the SolidWorks thread, long jobs, turn-taking between processes
+│   ├── predesign/             # pre-design: spec, solid (OCP kernel), render, sheet (draft drawing), build (native features)
+│   ├── revision/              # versions: store, capture (features and dimensions), diff, service
+│   ├── constraints.py         # fully defined sketches and their audit
+│   ├── sizes.py               # the 0/5 rule
+│   ├── tolerances.py, drawing.py   # ISO 286 limits, checked reasons, drawings
+│   ├── native.py              # SolidWorks feature calls with long argument lists
 │   ├── instructions.md        # working rules sent to the agent in every session
 │   ├── verification.py        # model_report, render_views, export_model, check_interference
 │   ├── knowledge.py           # knowledge base search
