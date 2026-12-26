@@ -40,11 +40,7 @@ def keyway_for_bore(d: float) -> Optional[Dict]:
 # small SolidWorks helpers
 # ----------------------------------------------------------------------------------------
 def new_part(sw):
-    template = com.call(sw, "GetUserPreferenceStringValue", 8)          # swDefaultTemplatePart
-    doc = com.call(sw, "NewDocument", template, 0, 0, 0)
-    if doc is None:
-        raise RuntimeError("could not create a part: check the default part template")
-    return doc
+    return com.new_document(sw, "part")
 
 
 def _plane(doc, which):

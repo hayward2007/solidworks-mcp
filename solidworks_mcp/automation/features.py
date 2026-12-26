@@ -22,6 +22,7 @@ from typing import Optional, Dict
 import win32com.client
 import pythoncom
 
+from .. import native
 from ..constants import SwErrors, SwEndConditions
 
 logger = logging.getLogger(__name__)
@@ -445,36 +446,16 @@ class FeatureOperations:
             
             radius_m = self._units.to_meters(radius, unit)
             
-            feat = None
-            method_used = ""
-            
-            # Method 1: FeatureFillet3
-            try:
-                feat = doc.FeatureManager.FeatureFillet3(
-                    195, radius_m, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
-                )
-                if feat:
-                    method_used = "FeatureFillet3"
-            except Exception as e:
-                logger.debug(f"FeatureFillet3 failed: {e}")
-            
-            # Method 2: SimpleFillet
-            if feat is None:
-                try:
-                    feat = doc.FeatureManager.SimpleFillet(radius_m, True, True, True)
-                    if feat:
-                        method_used = "SimpleFillet"
-                except Exception as e:
-                    logger.debug(f"SimpleFillet failed: {e}")
-            
+            # FIXED: FeatureFillet3 takes 14 arguments; the old call sent 15 and always failed
+            feat = native.fillet(doc, radius_m)
             if feat is None:
                 return self._result(False,
-                    "Fillet failed - select edges first (use execute_python to select edges programmatically)",
+                    "Fillet failed - select edges first (native.select_edges in execute_python), or the radius does not fit",
                     SwErrors.swFeatureError)
             
             unit_str = unit or self._units.default_unit.value
             
-            return self._result(True, f"Fillet: r={radius}{unit_str} [{method_used}]",
+            return self._result(True, f"Fillet: r={radius}{unit_str}",
                               SwErrors.swSuccess,
                               {"radius": radius, "unit": unit_str})
             
@@ -500,18 +481,11 @@ class FeatureOperations:
             dist_m = self._units.to_meters(distance, unit)
             angle_rad = math.radians(angle)
             
-            feat = None
-            
-            try:
-                feat = doc.FeatureManager.InsertFeatureChamfer(
-                    1, dist_m, angle_rad, dist_m, 0, False, False
-                )
-            except Exception as e:
-                logger.debug(f"InsertFeatureChamfer failed: {e}")
-            
+            # FIXED: InsertFeatureChamfer takes (options, type, width, angle, ...), 8 arguments
+            feat = native.chamfer(doc, dist_m, angle_rad)
             if feat is None:
                 return self._result(False,
-                    "Chamfer failed - select edges first",
+                    "Chamfer failed - select edges first (native.select_edges in execute_python), or the size does not fit",
                     SwErrors.swFeatureError)
             
             unit_str = unit or self._units.default_unit.value

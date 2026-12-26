@@ -12,8 +12,9 @@ from typing import Optional, Dict
 import win32com.client
 import pythoncom
 
+from .. import com
+from ..config import get_config
 from ..constants import SwErrors, SwDocumentTypes, SwFileTypes
-from ..utils import find_template
 
 logger = logging.getLogger(__name__)
 
@@ -30,125 +31,42 @@ class DocumentOperations:
     - self._units: UnitConverter instance
     """
     
-    def create_new_part(self) -> Dict:
-        """
-        Create a new part document
-        
-        Returns:
-            Result dictionary with document info
-        """
+    def _new_document(self, kind: str) -> Dict:
+        """Create a part, assembly or drawing from the configured, default or first installed template."""
         try:
             if not self.is_connected:
                 r = self.connect()
                 if not r["success"]:
                     return r
-            
-            # Find part template
-            template = find_template("part")
-            if not template:
-                template = ""  # Let SolidWorks use default
-                logger.info("Using SolidWorks default part template")
-            else:
-                logger.info(f"Using template: {template}")
-            
-            # Create document
-            doc = self._sw_app.NewDocument(template, 0, 0, 0)
-            
-            if doc is None:
-                return self._result(False, "Failed to create part document",
-                                  SwErrors.swFileLoadError)
-            
-            # Set view
-            try:
-                doc.ShowNamedView2("*Isometric", 7)
-                doc.ViewZoomtofit2()
-            except:
-                pass
-            
+            configured = getattr(get_config(), f"{kind}_template", "auto")
+            doc = com.new_document(self._sw_app, kind, None if configured == "auto" else configured)
+            if kind != "drawing":
+                try:
+                    com.call(doc, "ShowNamedView2", "", 7)               # view ids work in every UI language
+                    com.val(doc, "ViewZoomtofit2")
+                except Exception:
+                    pass
             title = self._get_doc_title(doc)
-            
-            return self._result(True, f"Created part: {title}",
-                              SwErrors.swSuccess,
-                              {"name": title, "type": "Part"})
-            
+            return self._result(True, f"Created {kind}: {title}", SwErrors.swSuccess,
+                                {"name": title, "type": kind.capitalize()})
         except Exception as e:
-            logger.error(f"Create part error: {e}\n{traceback.format_exc()}")
+            logger.error(f"Create {kind} error: {e}\n{traceback.format_exc()}")
             return self._result(False, f"Error: {e}", SwErrors.swFileLoadError)
+    
+    def create_new_part(self) -> Dict:
+        """Create a new part document"""
+        return self._new_document("part")
     
     def create_new_assembly(self) -> Dict:
-        """
-        Create a new assembly document
-        
-        Returns:
-            Result dictionary with document info
-        """
-        try:
-            if not self.is_connected:
-                r = self.connect()
-                if not r["success"]:
-                    return r
-            
-            template = find_template("assembly")
-            if not template:
-                template = ""
-            
-            doc = self._sw_app.NewDocument(template, 0, 0, 0)
-            
-            if doc is None:
-                return self._result(False, "Failed to create assembly",
-                                  SwErrors.swFileLoadError)
-            
-            try:
-                doc.ShowNamedView2("*Isometric", 7)
-                doc.ViewZoomtofit2()
-            except:
-                pass
-            
-            title = self._get_doc_title(doc)
-            
-            return self._result(True, f"Created assembly: {title}",
-                              SwErrors.swSuccess,
-                              {"name": title, "type": "Assembly"})
-            
-        except Exception as e:
-            logger.error(f"Create assembly error: {e}\n{traceback.format_exc()}")
-            return self._result(False, f"Error: {e}", SwErrors.swFileLoadError)
+        """Create a new assembly document"""
+        return self._new_document("assembly")
     
     def create_new_drawing(self, paper_size: str = "A4") -> Dict:
-        """
-        Create a new drawing document
-        
-        Args:
-            paper_size: Paper size (A4, A3, A2, A1, Letter)
-        
-        Returns:
-            Result dictionary with document info
-        """
-        try:
-            if not self.is_connected:
-                r = self.connect()
-                if not r["success"]:
-                    return r
-            
-            template = find_template("drawing")
-            if not template:
-                template = ""
-            
-            doc = self._sw_app.NewDocument(template, 0, 0, 0)
-            
-            if doc is None:
-                return self._result(False, "Failed to create drawing",
-                                  SwErrors.swFileLoadError)
-            
-            title = self._get_doc_title(doc)
-            
-            return self._result(True, f"Created drawing: {title}",
-                              SwErrors.swSuccess,
-                              {"name": title, "type": "Drawing", "paper_size": paper_size})
-            
-        except Exception as e:
-            logger.error(f"Create drawing error: {e}\n{traceback.format_exc()}")
-            return self._result(False, f"Error: {e}", SwErrors.swFileLoadError)
+        """Create an empty drawing document (design_drawing makes one with views and tolerances)"""
+        result = self._new_document("drawing")
+        if result["success"]:
+            result["data"]["paper_size"] = paper_size
+        return result
     
     def open_document(self, filepath: str) -> Dict:
         """

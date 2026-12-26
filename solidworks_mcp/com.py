@@ -12,6 +12,9 @@ SolidWorks 2025 is reached through late binding (pywin32 dynamic dispatch):
 These helpers are also injected into execute_python scripts.
 """
 
+import glob
+import json
+import os
 import types
 
 import pythoncom
@@ -31,6 +34,12 @@ def call(obj, name, *args):
     """Call a method that takes arguments, forcing method (not property) semantics."""
     obj._FlagAsMethod(name)
     return getattr(obj, name)(*args)
+
+
+def put(obj, name, *args):
+    """Write a property that takes arguments: put(manager, "Equation", 3, text), put(table, "Text", row, col, text)."""
+    ole = obj._oleobj_
+    ole.Invoke(ole.GetIDsOfNames(name), 0, pythoncom.DISPATCH_PROPERTYPUT, False, *args)
 
 
 def arr(values):
@@ -91,3 +100,128 @@ def default_plane_name(doc, which):
 def select(doc, name, type_name, append=False, mark=0, x=0.0, y=0.0, z=0.0):
     """SelectByID2 shortcut. Coordinates are metres (used as the pick point)."""
     return call(doc.Extension, "SelectByID2", name, type_name, x, y, z, append, mark, NOCALL, 0)
+
+
+def origin_name(doc):
+    """Localized name of the origin ("Origin", Korean "원점")."""
+    feat = val(doc, "FirstFeature")
+    while feat is not None:
+        if val(feat, "GetTypeName2") == "OriginProfileFeature":
+            return feat.Name
+        feat = val(feat, "GetNextFeature")
+    raise RuntimeError("the document has no origin feature")
+
+
+def select_origin(doc, append=False, mark=0):
+    """Select the origin point, also while a sketch is being edited."""
+    return select(doc, "Point1@" + origin_name(doc), "EXTSKETCHPOINT", append, mark)
+
+
+def pick(entity, append=False, mark=0, doc=None):
+    """Select an entity object (edge, face, sketch point, sketch segment, feature).
+
+    Not every object offers the Select methods through late binding (edges and faces inherit them from another
+    interface); with doc the selection manager takes the object itself.
+    """
+    for name, extra in (("Select2", mark), ("Select4", NOCALL)):
+        if name == "Select4" and mark:
+            break                                        # the mark would be lost
+        try:
+            if call(entity, name, bool(append), extra):
+                return True
+        except Exception:
+            continue
+    if doc is None:
+        return False
+    if not append:
+        call(doc, "ClearSelection2", True)
+    manager = val(doc, "SelectionManager")
+    data = val(manager, "CreateSelectData")
+    data.Mark = mark
+    return bool(call(manager, "AddSelectionListObject", entity, data))
+
+
+_IIDS = {}
+
+
+def as_interface(sw, obj, name):
+    """The same object through another of its interfaces ("ISketchLine", "IEntity", ...), for a member that late
+    binding does not find on the interface it was handed."""
+    if not _IIDS:
+        library = pythoncom.LoadTypeLib(os.path.join(str(val(sw, "GetExecutablePath")), "sldworks.tlb"))
+        for i in range(library.GetTypeInfoCount()):
+            _IIDS[library.GetDocumentation(i)[0]] = library.GetTypeInfo(i).GetTypeAttr().iid
+    return win32com.client.Dispatch(obj._oleobj_.QueryInterface(_IIDS[name], pythoncom.IID_IDispatch))
+
+
+def selected_count(doc):
+    return int(call(val(doc, "SelectionManager"), "GetSelectedObjectCount2", -1))
+
+
+# ----------------------------------------------------------------------------------------
+# enumerations by name, templates
+# ----------------------------------------------------------------------------------------
+_ENUMS = {}
+
+
+def enums(sw):
+    """{name: value} of every SolidWorks API constant, read once from the installed type library."""
+    if _ENUMS:
+        return _ENUMS
+    from .state import state_dir
+    cache = state_dir("cache") / f"swconst-{str(val(sw, 'RevisionNumber')).split('.')[0]}.json"
+    try:
+        _ENUMS.update(json.loads(cache.read_text(encoding="utf-8")))
+        return _ENUMS
+    except (OSError, ValueError):
+        pass
+    library = pythoncom.LoadTypeLib(os.path.join(str(val(sw, "GetExecutablePath")), "swconst.tlb"))
+    for i in range(library.GetTypeInfoCount()):
+        if library.GetTypeInfoType(i) != pythoncom.TKIND_ENUM:
+            continue
+        info = library.GetTypeInfo(i)
+        for j in range(info.GetTypeAttr().cVars):
+            item = info.GetVarDesc(j)
+            _ENUMS[info.GetNames(item.memid)[0]] = item.value
+    try:
+        cache.write_text(json.dumps(_ENUMS), encoding="utf-8")
+    except OSError:
+        pass
+    return _ENUMS
+
+
+def const(sw, name, fallback=None):
+    """Value of a SolidWorks constant such as "swInputDimValOnCreate"; the fallback serves when it cannot be read."""
+    try:
+        return int(enums(sw)[name])
+    except Exception:
+        if fallback is None:
+            raise RuntimeError(f"SolidWorks constant {name} is not available") from None
+        return fallback
+
+
+# swUserPreferenceStringValue_e: default templates; the file name differs per language, the extension does not.
+_TEMPLATES = {"part": (8, ".prtdot"), "assembly": (9, ".asmdot"), "drawing": (10, ".drwdot")}
+
+
+def template_path(sw, kind, configured=None):
+    """Template file for a new document: configured path, SolidWorks default, then any installed template."""
+    preference, extension = _TEMPLATES[kind]
+    tried = [configured, call(sw, "GetUserPreferenceStringValue", preference)]
+    root = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
+    release = 1992 + int(str(val(sw, "RevisionNumber")).split(".")[0])                  # 33.x is SolidWorks 2025
+    for folder in (f"SOLIDWORKS {release}", "SOLIDWORKS*"):
+        tried += sorted(glob.glob(os.path.join(root, "SolidWorks", folder, "templates", "**", "*" + extension), recursive=True),
+                        key=lambda p: (p.count(os.sep), len(p)))
+    return next((p for p in tried if p and os.path.isfile(p)), None)
+
+
+def new_document(sw, kind="part", configured=None, sheet=(0, 0.0, 0.0)):
+    """New part, assembly or drawing. sheet is (paper size, width m, height m) for drawings."""
+    template = template_path(sw, kind, configured)
+    if template is None:
+        raise RuntimeError(f"no {kind} template found: set one in SolidWorks (Options > Default Templates) or in config.json")
+    doc = call(sw, "NewDocument", template, *sheet)
+    if doc is None:
+        raise RuntimeError(f"SolidWorks could not create a {kind} from {template}")
+    return doc
