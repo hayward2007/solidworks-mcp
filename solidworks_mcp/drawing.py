@@ -125,6 +125,15 @@ def pick_scale(box_mm, paper):
     return SCALES[-1]
 
 
+def view_spots(x, y, z, width, height):
+    """Centres of the front (x by y), top (x by z) and right (z by y) views; metres on the sheet. The space between
+    them holds the rows of dimensions: 35 mm at least, more where the sheet has room."""
+    up = min(max((height - 0.105 - y - z) / 2, 0.035), 0.065)
+    side = min(max((width * 0.64 - 0.03 - x - z) / 2, 0.035), 0.05)
+    front = (0.03 + x / 2, 0.07 + y / 2)
+    return front, (front[0], front[1] + y / 2 + up + z / 2), (front[0] + x / 2 + side + z / 2, front[1])
+
+
 _VIEW_NAMES = {"iso": ("isometric", "등각"), "bottom": ("bottom", "아랫", "아래", "밑")}
 
 
@@ -176,10 +185,9 @@ def _place(sw, drawing, model, path, paper, height_axis="Y"):
     sheet = val(drawing, "GetCurrentSheet")
     present = list(val(sheet, "GetProperties2"))                                    # keep the template's format, set scale and projection
     call(sheet, "SetProperties2", int(present[0]), int(present[1]), float(up), float(down), False, float(present[5]), float(present[6]), True)
-    k, gap = up / down / 1000.0, 0.035
+    k = up / down / 1000.0
     x, y, z = (max(v, 1.0) * k for v in size)
-    front = (0.03 + x / 2, 0.07 + y / 2)
-    spots = (front, (front[0], front[1] + y / 2 + gap + z / 2), (front[0] + x / 2 + gap + z / 2, front[1]))
+    spots = view_spots(x, y, z, width, height)
     if height_axis != "Z" or not _views_z_up(drawing, model, path, spots):
         if not call(drawing, "Create3rdAngleViews2", path):
             raise DrawingError("SolidWorks did not create the three views; is the model file still at its saved path?")

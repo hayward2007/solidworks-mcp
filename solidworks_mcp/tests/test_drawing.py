@@ -184,6 +184,17 @@ class NativeDrawingTests(unittest.TestCase):
         self.assertIn("PDF로 내보내지 못함", out["problems"][0])
         self.assertFalse((self.folder / "plate.pdf").exists())
 
+    def test_views_keep_room_for_dimensions_and_stay_on_the_sheet(self):
+        for paper, (_, width, height) in drawing.PAPERS.items():
+            for box in ((100, 15, 50), (60, 40, 30), (300, 20, 300), (8, 300, 8), (2000, 10, 1000)):
+                up, down = drawing.pick_scale(box, paper)
+                x, y, z = (v * up / down / 1000 for v in box)
+                front, top, right = drawing.view_spots(x, y, z, width, height)
+                self.assertGreaterEqual(round((top[1] - z / 2) - (front[1] + y / 2), 6), 0.035)
+                self.assertGreaterEqual(round((right[0] - z / 2) - (front[0] + x / 2), 6), 0.035)
+                self.assertLess(top[1] + z / 2, height)
+                self.assertLess(right[0] + z / 2, width)
+
     def test_decimals_and_row_heights(self):
         self.assertEqual([drawing.decimals(v) for v in (80, 6.6, 0.021, 12.25)], [0, 1, 3, 2])
         self.assertEqual((drawing._lines("±0.1", 60), drawing._lines("구멍 6.6 - 볼트 6: 어긋남 0.6까지, 피치 ±0.42까지 조립됨", 85)), (1, 2))
