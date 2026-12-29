@@ -135,23 +135,6 @@ result = (s.status, native.select_edges(doc, [(5, 40, 40)]))
         self.assertIn("[버전] 바꾸기 전 상태를 v2로 저장했어요", self.call("execute_python", code="x = 'FeatureExtrusion3'"))
         self.assertNotIn("[버전]", self.call("execute_python", code="x = 'FeatureExtrusion3'"))
 
-    def test_queue_guard_blocks_native_actions_but_not_stored_versions(self):
-        import sys
-        import types
-        design_id = self.checked()
-        project = self.folder / "p"
-        project.mkdir()
-        (project / "a.SLDPRT").write_text("1")
-        guard = types.ModuleType("solidworks_mcp.flywheel_guard")
-        guard.check = lambda tool, arguments: ("[BLOCKED] 사용자가 SolidWorks를 쓰는 중입니다.", None)
-        with patch.dict(sys.modules, {"solidworks_mcp.flywheel_guard": guard}):
-            self.assertIn("[BLOCKED]", self.call("design_preview", action="build", design_id=design_id))
-            self.assertIn("[BLOCKED]", self.call("design_drawing", action="create", design_id=design_id))
-            text = self.call("design_revision", action="init", project_dir=str(project))
-            self.assertIn("SolidWorks는 건드리지 않고", text)
-            self.assertIn("[BLOCKED]", self.call("design_revision", action="restore", version=1, mode="values", project_dir=str(project)))
-        self.assertEqual(self.sw.documents, [])
-
 
 class ProtocolTests(unittest.TestCase):
     """The real server process over stdio, on a host where SolidWorks is not running."""

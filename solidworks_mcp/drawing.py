@@ -18,7 +18,7 @@ PAPERS = {"A4": (6, 0.297, 0.210), "A3": (8, 0.420, 0.297), "A2": (9, 0.594, 0.4
 SCALES = ((10, 1), (5, 1), (2, 1), (1, 1), (1, 2), (1, 5), (1, 10), (1, 20), (1, 50), (1, 100))                   # ISO 5455
 NO_FORMAT = 13                                                # swDwgTemplateNone
 TOL_FIT, TOL_SYMMETRIC, TOL_BILATERAL = 8, 4, 2               # swTolType_e: fit with tolerance, symmetric, bilateral
-PREFIX, BELOW = 1, 4                                          # swDimensionTextPrefix, swDimensionTextCalloutBelow
+PREFIX, SUFFIX, BELOW = 1, 2, 4                               # swDimensionTextParts_e
 HIDDEN_LINES = 1                                              # swDisplayMode_e: hidden lines dashed
 FONT = "굴림"                                                  # the PDF export fails on Korean text in the default font and in 맑은 고딕
 
@@ -82,8 +82,8 @@ def make_plan(entries, datums=None, design=None, sizes=None, process="cnc", gene
         if row["kind"] == "size":
             row["native"] = native.get(row["dim"], row["dim"])
     if design is not None:
-        from .predesign.dims import counts
-        planned["counts"] = counts(design)
+        from .predesign.dims import drawing_text
+        planned["texts"], planned["left_out"] = drawing_text(design)
     largest = max([abs(float(v["value"] if isinstance(v, dict) else v)) for v in (sizes or {}).values()] or [400])
     planned["general_note"] = tolerances.general_note(general, largest=max(120, largest))
     return planned
@@ -175,7 +175,7 @@ def _place(sw, drawing, model, path, paper, height_axis="Y"):
     sheet = val(drawing, "GetCurrentSheet")
     present = list(val(sheet, "GetProperties2"))                                    # keep the template's format, set scale and projection
     call(sheet, "SetProperties2", int(present[0]), int(present[1]), float(up), float(down), False, float(present[5]), float(present[6]), True)
-    k, gap = up / down / 1000.0, 0.03
+    k, gap = up / down / 1000.0, 0.035
     x, y, z = (max(v, 1.0) * k for v in size)
     front = (0.03 + x / 2, 0.07 + y / 2)
     spots = (front, (front[0], front[1] + y / 2 + gap + z / 2), (front[0] + x / 2 + gap + z / 2, front[1]))
@@ -237,16 +237,14 @@ def decimals(value, most=4):
     return next((n for n in range(most) if abs(round(value, n) - value) < 1e-7), most)
 
 
-_REPEATED = re.compile(r"^((pitch_[xy]|pcd|x|y|angle)\d*@.*_cbore sketch|offset@.*)$")    # a counterbore sits where its hole sits; sketch planes
-
-
 def _tidy(drawing, planned):
-    """Numbers with the decimals they need, the count of repeated holes, no dimension twice, and an even layout."""
+    """Numbers with the decimals they need, hole counts, nothing said twice, and an even layout."""
     from .com import call, pick, val
-    counts, limits = planned.get("counts") or {}, {r["native"]: (r["lower"], r["upper"]) for r in planned["rows"] if r["kind"] == "size"}
+    texts, left_out = planned.get("texts") or {}, planned.get("left_out") or ()
+    limits = {r["native"]: (r["lower"], r["upper"]) for r in planned["rows"] if r["kind"] == "size"}
     chosen = lambda display, append: pick(val(display, "GetAnnotation"), append)
     for _, display, name in _displayed(drawing):
-        if _REPEATED.match(name):
+        if name in left_out or name.startswith("offset@"):                          # offset: height of a sketch plane
             if chosen(display, False):
                 call(drawing.Extension, "DeleteSelection2", 0)
             continue
@@ -256,8 +254,9 @@ def _tidy(drawing, planned):
         tolerance = max(decimals(abs(v)) for v in limits.get(name, (0.0,)))
         places = decimals(value, 2)
         call(display, "SetPrecision3", places, places, tolerance, tolerance)
-        if counts.get(name, 1) > 1:
-            call(display, "SetText", PREFIX, f"{counts[name]}× <MOD-DIAM>")
+        for part, text in zip((PREFIX, SUFFIX), texts.get(name, ())):
+            if text:
+                call(display, "SetText", part, text)
     shown = _displayed(drawing)
     for view in _views(drawing):
         name = val(view, "GetName2")

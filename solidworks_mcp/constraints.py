@@ -177,7 +177,7 @@ class Sketch:
         call(self.doc, "ClearSelection2", True)
         if not select(self.doc, self.plane, "PLANE"):
             raise SketchError(f"cannot select the plane {self.plane}")
-        self._quiet = quiet_dimensions(self.sw).__enter__()
+        self._quiet, self._origin_name = quiet_dimensions(self.sw).__enter__(), origin_name(self.doc)
         call(self.sm, "InsertSketch", True)
         self.sketch = val(self.sm, "ActiveSketch")
         if self.sketch is None:
@@ -283,7 +283,7 @@ class Sketch:
         """Add a relation; entities are sketch objects or the string "origin"."""
         call(self.doc, "ClearSelection2", True)
         for i, entity in enumerate(entities):
-            ok = select_origin(self.doc, bool(i)) if isinstance(entity, str) else pick(entity, bool(i))
+            ok = select_origin(self.doc, bool(i), name=self._origin_name) if isinstance(entity, str) else pick(entity, bool(i))
             if not ok:
                 raise SketchError(f"{self.name}: cannot select an entity for {relation}")
         call(self.doc, "SketchAddConstraints", relation)
@@ -299,7 +299,7 @@ class Sketch:
         role names it (width -> width@sketch)."""
         call(self.doc, "ClearSelection2", True)
         for i, entity in enumerate(entities):
-            ok = select_origin(self.doc, bool(i)) if isinstance(entity, str) else pick(entity, bool(i))
+            ok = select_origin(self.doc, bool(i), name=self._origin_name) if isinstance(entity, str) else pick(entity, bool(i))
             if not ok:
                 raise SketchError(f"{self.name}: cannot select an entity for {role}")
         horizontal = (how == "u") == self.u_is_horizontal

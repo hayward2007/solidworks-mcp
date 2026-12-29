@@ -11,7 +11,7 @@ import re
 import time
 
 from .. import native
-from ..com import call, const, new_document, pick, strings, val
+from ..com import call, const, new_document, pick, still, strings, val
 from ..constraints import Sketch, plane_name, quiet_dimensions
 from .solid import to3d
 from .spec import AXES, PLANES, Q, SpecError
@@ -314,7 +314,7 @@ def build(sw, design, result, link=True, configured_template=None):
     try:
         doc.LengthUnit = 0                                                # plain numbers in equations are mm
         builder = _Builder(sw, doc, design, result)
-        with quiet_dimensions(sw):
+        with quiet_dimensions(sw), still(doc):
             builder.run()
     except Exception as exc:                                              # the part stays open for a look
         failure = f"{type(exc).__name__}: {exc}" if not isinstance(exc, (BuildError, SpecError)) else str(exc)

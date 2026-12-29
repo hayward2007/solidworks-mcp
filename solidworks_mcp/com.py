@@ -102,6 +102,61 @@ def select(doc, name, type_name, append=False, mark=0, x=0.0, y=0.0, z=0.0):
     return call(doc.Extension, "SelectByID2", name, type_name, x, y, z, append, mark, NOCALL, 0)
 
 
+class uninterrupted:
+    """Switches the idle work of SolidWorks (toolbars, timers, redraws) off between the calls of one job.
+
+    A call from another process waits for that work otherwise. Measured on SolidWorks 2025: 16-20 ms a call with it,
+    about 1 ms without. Always switched back, also after an error."""
+
+    def __init__(self, sw):
+        self.sw, self.on = sw, False
+
+    def __enter__(self):
+        if self.sw is not None:
+            try:
+                if not self.sw.CommandInProgress:
+                    self.sw.CommandInProgress, self.on = True, True
+            except Exception:
+                pass                                         # only slower
+        return self
+
+    def __exit__(self, *_):
+        if self.on:
+            try:
+                self.sw.CommandInProgress = False
+            except Exception:
+                pass                                         # SolidWorks was closed meanwhile
+
+
+class still:
+    """The view and the feature tree of a document do not redraw while it is being built."""
+
+    def __init__(self, doc):
+        self.doc, self.view = doc, None
+
+    def _set(self, state):
+        for target, name in ((self.view, "EnableGraphicsUpdate"), (self.doc.FeatureManager, "EnableFeatureTree")):
+            try:
+                setattr(target, name, state)
+            except Exception:
+                pass                                         # only slower
+
+    def __enter__(self):
+        try:
+            self.view = val(self.doc, "ActiveView")
+        except Exception:
+            pass
+        self._set(False)
+        return self
+
+    def __exit__(self, *_):
+        self._set(True)
+        try:
+            val(self.doc, "GraphicsRedraw2")
+        except Exception:
+            pass
+
+
 def origin_name(doc):
     """Localized name of the origin ("Origin", Korean "원점")."""
     feat = val(doc, "FirstFeature")
@@ -112,9 +167,9 @@ def origin_name(doc):
     raise RuntimeError("the document has no origin feature")
 
 
-def select_origin(doc, append=False, mark=0):
+def select_origin(doc, append=False, mark=0, name=None):
     """Select the origin point, also while a sketch is being edited."""
-    return select(doc, "Point1@" + origin_name(doc), "EXTSKETCHPOINT", append, mark)
+    return select(doc, "Point1@" + (name or origin_name(doc)), "EXTSKETCHPOINT", append, mark)
 
 
 def pick(entity, append=False, mark=0, doc=None):

@@ -29,7 +29,7 @@ Gears: `gear_design`, then `create_gear` (`build_mate: true` for pairs; check `v
 
 ## 3. Model the rest in stages
 `execute_python`, one stage per call, `document` set to the part's title, parameters at the top. `Sketch` makes fully defined sketches, `native` holds the long feature calls. API units are metres and radians.
-`[RUNNING]`: fetch with `job_result`, never repeat the call. `[BUSY]`, `[BLOCKED]`, `[WRONG DOCUMENT]`: stop and follow the text.
+`[RUNNING]`: fetch with `job_result`, never repeat the call. `[BUSY]`, `[WRONG DOCUMENT]`: stop and follow the text.
 
 ## 4. Verify, save a version
 - `verify_model` after every stage: rebuild errors, bodies, fully defined sketches, 0/5 numbers, targets; assemblies with justified interference allowances, parked before render or capture.

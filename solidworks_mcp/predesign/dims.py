@@ -5,6 +5,8 @@ is the dimension pitch_x of the sketch 'bolts sketch' in the part.
 """
 from __future__ import annotations
 
+import re
+
 from .spec import Design, spokes
 
 
@@ -102,14 +104,31 @@ def find(design, name):
     raise ValueError(f"unknown dimension '{name}'; known: {', '.join(d['name'] for d in dims)}")
 
 
-def counts(design: Design):
-    """{native name of a hole diameter: how many holes its sketch draws}, for the 4x in front of the dimension."""
-    out = {}
+def drawing_text(design: Design):
+    """What a drawing says besides the numbers, by native dimension name: {name: (before, after)} and the names to
+    leave out, because another dimension already says it (hole spacing, seats of the same holes, 45 degrees)."""
+    texts, left_out = {}, set()
     for f in design.features:
-        number = 0
-        for shape in f.data.get("shapes", ()):
-            if shape["kind"] == "circle":
-                number += 1
-                n = 4 if "grid" in shape else int(shape["polar"][0].value) if "polar" in shape else 1
-                out[f"d{'' if number == 1 else number}@{f.id} sketch"] = n
-    return out
+        data, sketch, circles, polar = f.data, f"{f.id} sketch", 0, 0
+        seat, through = f.id.endswith("_cbore"), data.get("through")
+        for shape in data.get("shapes", ()):
+            if shape["kind"] != "circle":
+                continue
+            circles += 1
+            around = shape.get("polar")
+            n = 4 if "grid" in shape else int(around[0].value) if around else 1
+            if n > 1 or through:
+                texts[f"d{'' if circles == 1 else circles}@{sketch}"] = (f"{n}× <MOD-DIAM>" if n > 1 else "", (" 관통" if through else "") + (" 등간격" if around and not seat else ""))
+            if around:
+                polar += 1
+                texts[f"pcd{'' if polar == 1 else polar}@{sketch}"] = ("PCD <MOD-DIAM>", "")
+                turns = [t for t in spokes(around[2], around[0]) if t is not None and t != 180.0]
+                keep_first = around[2].value % 90 != 0                           # the first hole's own angle
+                if polar == 1:
+                    left_out |= {f"angle{'' if i == 0 else i + 1}@{sketch}" for i in range(len(turns)) if i or not keep_first}
+        if seat:
+            left_out |= {d["native"] for d in named(design) if d["feature"] == f.id and re.match(r"(pitch_[xy]|pcd|x|y|angle)\d*@", d["name"])}
+        if f.op == "chamfer":
+            texts[f"c@{f.id}"] = ("C", "")
+            left_out.add(f"D2@{f.id}")
+    return texts, left_out
