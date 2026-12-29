@@ -153,6 +153,16 @@ class UninterruptedTests(unittest.TestCase):
         self.sw = None
         self.assertEqual(self.run_job(lambda: ok("done"))["message"], "done")
 
+    def test_pictures_without_animation_also_while_the_view_is_still(self):
+        from solidworks_mcp.com import pictures, still
+        doc = fake.Part(self.sw, "part")
+        with still(doc):
+            with self.assertRaises(ZeroDivisionError), pictures(self.sw, doc.ActiveView):
+                self.assertEqual((self.sw.numbers[38], doc.ActiveView.EnableGraphicsUpdate), (0.0, True))
+                1 / 0
+            self.assertEqual((self.sw.numbers[38], doc.ActiveView.EnableGraphicsUpdate), (0.5, False))
+        self.assertTrue(doc.ActiveView.EnableGraphicsUpdate and doc.FeatureManager.EnableFeatureTree)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -22,6 +22,7 @@ Fixes v4.0.0:
 """
 
 import asyncio
+import contextlib
 import io
 import re
 import sys
@@ -910,8 +911,10 @@ def _compact(value) -> str:
 
 
 _NEW_DOCUMENT = re.compile(r"NewDocument|new_document\(|new_part\(|create_new_part")
-_OTHER_KIND = re.compile(r"\.(asm|drw)dot|[\"'](assembly|drawing)[\"']|create_new_(assembly|drawing)", re.I)
+_OTHER_KIND = re.compile(r"\.(asm|drw)dot|[\"'](assembly|drawing)[\"']|create_new_(assembly|drawing)"
+                         r"|StringValue\W+(9|10|[\w.]*Template(Assembly|Drawing))\b", re.I)
 _CHANGES = re.compile(r"Insert|Create|Feature|Delete|Edit|SystemValue|SetSuppression|AddDimension|AddMate|Transform2\s*=|\.Name\s*=|native\.")
+_KEEPS_VIEW = re.compile(r"SaveBMP|SaveAs|\bSave\d*\b|save_document|Preview|Bitmap|EnableGraphicsUpdate")   # blank without a drawn view
 _DRAWS_SKETCH = re.compile(r"InsertSketch|CreateLine|CreateCircle|CreateArc|CreateCenterRectangle|CreateCornerRectangle")
 
 
@@ -1003,9 +1006,13 @@ def _execute_python_fixed(code: str, with_report: bool = False, document: str = 
         
         old_stdout, old_stderr = sys.stdout, sys.stderr
         captured_stdout, captured_stderr = io.StringIO(), io.StringIO()
+        # a script that models: tree and view are redrawn once at the end, not after every feature
+        modelling = before and _CHANGES.search(code) and "EnableFeatureTree" not in code
+        drawn_once = swcom.still(app.ActiveDoc, view=not _KEEPS_VIEW.search(code)) if modelling else contextlib.nullcontext()
         try:
             sys.stdout, sys.stderr = captured_stdout, captured_stderr
-            exec(code, exec_globals)
+            with drawn_once:
+                exec(code, exec_globals)
         finally:
             sys.stdout, sys.stderr = old_stdout, old_stderr
         

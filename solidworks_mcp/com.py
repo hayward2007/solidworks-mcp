@@ -157,30 +157,62 @@ class switched:
 
 
 class still:
-    """The view and the feature tree of a document do not redraw while it is being built."""
+    """The feature tree and the view of a document are not redrawn after every feature, only once at the end.
 
-    def __init__(self, doc):
-        self.doc, self.view = doc, None
+    view=False keeps the view alive: a picture or a saved thumbnail is blank without it."""
 
-    def _set(self, state):
-        for target, name in ((self.view, "EnableGraphicsUpdate"), (self.doc.FeatureManager, "EnableFeatureTree")):
-            try:
-                setattr(target, name, state)
-            except Exception:
-                pass                                         # only slower
+    def __init__(self, doc, view=True):
+        self.doc, self.with_view, self.targets = doc, view, []
 
     def __enter__(self):
-        try:
-            self.view = val(self.doc, "ActiveView")
-        except Exception:
-            pass
-        self._set(False)
+        for owner, name in (("FeatureManager", "EnableFeatureTree"),) + ((("ActiveView", "EnableGraphicsUpdate"),) if self.with_view else ()):
+            try:
+                target = val(self.doc, owner)
+                setattr(target, name, False)
+                self.targets.append((target, name))
+            except Exception:
+                pass                                         # only slower
         return self
 
     def __exit__(self, *_):
-        self._set(True)
+        for target, name in self.targets:
+            try:
+                setattr(target, name, True)
+            except Exception:
+                pass                                         # the document was closed meanwhile
         try:
             val(self.doc, "GraphicsRedraw2")
+        except Exception:
+            pass
+
+
+class pictures:
+    """A view that is drawn and turns at once: SolidWorks animates every zoom to fit for half a second otherwise."""
+
+    def __init__(self, sw, view):
+        self.sw, self.view, self.speed, self.was_still = sw, view, None, False
+
+    def __enter__(self):
+        try:
+            self.was_still = self.view.EnableGraphicsUpdate is False
+            if self.was_still:
+                self.view.EnableGraphicsUpdate = True
+        except Exception:
+            pass
+        try:
+            key = const(self.sw, "swViewAnimationSpeed", 38)
+            self.speed = float(call(self.sw, "GetUserPreferenceDoubleValue", key))
+            call(self.sw, "SetUserPreferenceDoubleValue", key, 0.0)
+        except Exception:
+            self.speed = None                                # only slower
+        return self
+
+    def __exit__(self, *_):
+        try:
+            if self.speed is not None:
+                call(self.sw, "SetUserPreferenceDoubleValue", const(self.sw, "swViewAnimationSpeed", 38), self.speed)
+            if self.was_still:
+                self.view.EnableGraphicsUpdate = False
         except Exception:
             pass
 

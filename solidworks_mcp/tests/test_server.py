@@ -90,9 +90,19 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(self.sw.documents, [])
         self.assertIn("SUCCESS", self.call("create_new_part", skip_preview="API 시험용"))
         self.assertIn("SUCCESS", self.call("execute_python", code="d = new_document('drawing')"))
+        self.assertNotIn("[PREVIEW]", self.call("execute_python", code="t = sw.GetUserPreferenceStringValue(9)  # then NewDocument"))
         self.checked()
         self.assertIn("SUCCESS", self.call("execute_python", code="d = new_document('part')"))
         self.assertIn("[PREVIEW]", self.call("execute_python", code="d = new_document('part')"))      # one preview, one part
+
+    def test_a_modelling_script_redraws_once(self):
+        self.call("create_new_part", skip_preview="시험")
+        look = "print(getattr(doc.FeatureManager, 'Enable' + 'FeatureTree'), getattr(doc.ActiveView, 'Enable' + 'GraphicsUpdate'))"
+        self.assertIn("True True", self.call("execute_python", code=look))                          # reads only
+        self.assertIn("False False", self.call("execute_python", code=look + "  # InsertSketch"))
+        self.assertIn("False True", self.call("execute_python", code=look + "  # InsertSketch, SaveAs3"))   # thumbnail
+        self.assertIn("ZeroDivisionError", self.call("execute_python", code="InsertSketch = 1 / 0"))
+        self.assertIn("True True", self.call("execute_python", code=look))
 
     def test_script_for_another_document_does_not_run(self):
         self.call("create_new_part", skip_preview="시험")

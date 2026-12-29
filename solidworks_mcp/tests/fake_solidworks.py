@@ -624,7 +624,7 @@ class SketchManager(Com):
 
 class FeatureManager(Com):
     def __init__(self, doc):
-        self.doc = doc
+        self.doc, self.EnableFeatureTree = doc, True
 
     def EditRollback(self, where, name):
         self.doc.rolled_to = name if where == 4 else None
@@ -1198,7 +1198,7 @@ class App(Com):
 
     def __init__(self, template):
         self.template, self.documents, self.toggles, self.ActiveDoc = str(template), [], {10: True, 86: True}, None
-        self.commands = 0
+        self.commands, self.numbers = 0, {38: 0.5}
 
     @property
     def CommandInProgress(self):
@@ -1224,6 +1224,13 @@ class App(Com):
 
     def SetUserPreferenceToggle(self, key, state):
         self.toggles[key] = state
+
+    def GetUserPreferenceDoubleValue(self, key):
+        return self.numbers[key]
+
+    def SetUserPreferenceDoubleValue(self, key, value):
+        self.numbers[key] = value
+        return True
 
     def NewDocument(self, template, paper, width, height):
         if template.endswith(".drwdot"):
