@@ -105,27 +105,55 @@ def select(doc, name, type_name, append=False, mark=0, x=0.0, y=0.0, z=0.0):
 class uninterrupted:
     """Switches the idle work of SolidWorks (toolbars, timers, redraws) off between the calls of one job.
 
-    A call from another process waits for that work otherwise. Measured on SolidWorks 2025: 16-20 ms a call with it,
-    about 1 ms without. Always switched back, also after an error."""
+    A call from another process waits for that work otherwise. Measured on SolidWorks 2025: 13-20 ms a call with it,
+    about 1 ms without. SolidWorks counts: every True needs its own False. Whatever is left over at the end, also from
+    a server that was killed in the middle of a call, is taken back, so the user always gets a normal SolidWorks."""
+
+    MOST = 100
 
     def __init__(self, sw):
-        self.sw, self.on = sw, False
+        self.sw = sw
 
     def __enter__(self):
         if self.sw is not None:
             try:
-                if not self.sw.CommandInProgress:
-                    self.sw.CommandInProgress, self.on = True, True
+                self.sw.CommandInProgress = True
             except Exception:
                 pass                                         # only slower
         return self
 
     def __exit__(self, *_):
-        if self.on:
+        if self.sw is not None:
             try:
-                self.sw.CommandInProgress = False
+                for _ in range(self.MOST):
+                    self.sw.CommandInProgress = False
+                    if not self.sw.CommandInProgress:
+                        break
             except Exception:
                 pass                                         # SolidWorks was closed meanwhile
+
+
+class switched:
+    """System options (toggles) set for a while; the user's own come back afterwards."""
+
+    def __init__(self, sw, toggles):
+        self.sw, self.toggles, self.saved = sw, toggles, {}
+
+    def __enter__(self):
+        for toggle, state in self.toggles.items():
+            try:
+                self.saved[toggle] = bool(call(self.sw, "GetUserPreferenceToggle", toggle))
+                call(self.sw, "SetUserPreferenceToggle", toggle, state)
+            except Exception:
+                self.saved.pop(toggle, None)
+        return self
+
+    def __exit__(self, *_):
+        for toggle, state in self.saved.items():
+            try:
+                call(self.sw, "SetUserPreferenceToggle", toggle, state)
+            except Exception:
+                pass
 
 
 class still:

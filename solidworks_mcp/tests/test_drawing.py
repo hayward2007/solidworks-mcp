@@ -158,6 +158,8 @@ class NativeDrawingTests(unittest.TestCase):
         self.assertEqual(sheet.arranged, ["정면도", "평면도"])
         self.assertEqual([s.name for s in sheet.sheets], ["시트1", "공차 근거표"])
         self.assertFalse(sheet.sheets[0].properties[4])                              # third angle
+        self.assertEqual((sheet.sheets[0].properties[2:4], out["scale"]), ([1.0, 1.0], "1:1"))
+        self.assertTrue(self.sw.toggles[86])                                         # the user's option is back
         self.assertEqual(sheet.sheets[1].tables[0].cells, tol.reason_table(self.plan))
         self.assertEqual([row[1] for row in sheet.sheets[0].tables[0].cells][:2], ["plate", "1:1 (A3)"])
         self.assertIn("6061 합금", sheet.sheets[0].tables[0].cells[0])
@@ -166,6 +168,12 @@ class NativeDrawingTests(unittest.TestCase):
         self.assertEqual([v.name for v in sheet.views[1:]], ["정면도", "평면도", "우측면도", "*등각투상"])
         with self.assertRaisesRegex(drawing.DrawingError, "already exists"):
             drawing.create(self.sw, self.part, self.plan)
+
+    def test_without_tolerances_there_is_one_sheet(self):
+        self.part.SaveAs3(str(self.folder / "plate.SLDPRT"), 0, 1)
+        drawing.create(self.sw, self.part, drawing.make_plan([], design=self.design))
+        self.assertEqual([s.name for s in self.sw.ActiveDoc.sheets], ["시트1"])
+        self.assertNotIn("2쪽", self.sw.ActiveDoc.notes[0])
 
     def test_a_failed_pdf_is_reported_and_removed(self):
         """SolidWorks writes the file but answers 1 when it has no letters for the text; the views are then blank."""

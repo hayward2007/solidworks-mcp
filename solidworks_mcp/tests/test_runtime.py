@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from solidworks_mcp.runtime import Lease, Runtime
 from solidworks_mcp.state import replace_file
+from solidworks_mcp.tests import fake_solidworks as fake
 
 
 def ok(text):
@@ -118,6 +119,39 @@ class RuntimeTests(unittest.TestCase):
 
     def test_unknown_job(self):
         self.assertFalse(asyncio.run(self.runtime.result("j99"))["success"])
+
+
+class UninterruptedTests(unittest.TestCase):
+    """SolidWorks does no idle work between the calls of one job, and always does afterwards."""
+
+    def setUp(self):
+        fake.install_stubs()
+        from solidworks_mcp.com import uninterrupted
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.sw = fake.App("t.prtdot")
+        self.runtime = Runtime(Lease(Path(self._temp.name) / "lease.json"), around=lambda: uninterrupted(self.sw))
+        self.addCleanup(self.runtime.pool.shutdown)
+
+    def run_job(self, work):
+        return asyncio.run(self.runtime.call("t", work))
+
+    def test_only_during_the_job(self):
+        self.assertEqual(self.run_job(lambda: ok(str(self.sw.CommandInProgress)))["message"], "True")
+        self.assertFalse(self.sw.CommandInProgress)
+
+    def test_back_to_normal_after_an_error(self):
+        self.assertIn("ZeroDivisionError", self.run_job(lambda: 1 / 0)["message"])
+        self.assertFalse(self.sw.CommandInProgress)
+
+    def test_left_on_by_a_killed_server(self):
+        self.sw.commands = 3
+        self.run_job(lambda: ok("done"))
+        self.assertEqual(self.sw.commands, 0)
+
+    def test_without_solidworks(self):
+        self.sw = None
+        self.assertEqual(self.run_job(lambda: ok("done"))["message"], "done")
 
 
 if __name__ == "__main__":

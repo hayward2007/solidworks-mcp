@@ -106,7 +106,8 @@ def notes(planned):
     lines = [planned["general_note"]]
     lines += [f"데이텀 {d['label']}: {d['on']}" for d in planned["datums"]]
     lines += [f"{r['no']}  {r['text']}  ({r['on']})" for r in planned["rows"] if r["kind"] == "geometric"]
-    lines.append("T 번호의 공차를 넣은 이유는 2쪽 표에 있음")
+    if planned["rows"]:
+        lines.append("T 번호의 공차를 넣은 이유는 2쪽 표에 있음")
     return lines
 
 
@@ -164,7 +165,7 @@ def _views_z_up(drawing, model, path, spots):
 
 
 def _place(sw, drawing, model, path, paper, height_axis="Y"):
-    """Three aligned views and an isometric one; returns the scale."""
+    """Three aligned views and an isometric one; returns the scale. Needs automatic scaling of new views off."""
     from .com import arr, call, val
     from .verification import model_report
     size = (model_report(model).get("box_mm") or {}).get("size") or [100.0, 100.0, 100.0]
@@ -374,7 +375,7 @@ def create(sw, model, planned, path=None, paper="A3", configured_template=None, 
     """Make, save and export the drawing of a saved part or assembly. Returns {drawing, pdf, scale, problems}.
 
     height_axis: the model axis that points up in the front view, Z for parts built from a pre-design."""
-    from .com import call, new_document, val
+    from .com import call, const, new_document, switched, val
     source = str(val(model, "GetPathName") or "")
     if not source:
         raise DrawingError("save the part first: a drawing refers to the file")
@@ -390,7 +391,8 @@ def create(sw, model, planned, path=None, paper="A3", configured_template=None, 
     drawing = new_document(sw, "drawing", configured_template, (code, width, height))
     title = val(drawing, "GetTitle")
     _fonts(sw, drawing)
-    scale, iso = _place(sw, drawing, model, source, paper, height_axis)
+    with switched(sw, {const(sw, "swAutomaticScaling3ViewDrawings", 86): False}):   # it changes the scale of the sheet
+        scale, iso = _place(sw, drawing, model, source, paper, height_axis)
     _show_dimensions(sw, drawing, 1 if height_axis == "Z" else 0)
     problems += _number(drawing, wanted)
     _tidy(drawing, planned)
@@ -401,7 +403,7 @@ def create(sw, model, planned, path=None, paper="A3", configured_template=None, 
         problems.append("일반공차 노트를 넣지 못함")
     if not _title_block(sw, drawing, model, paper, scale):
         problems.append("표제란을 넣지 못함")
-    if not _reason_sheet(sw, drawing, planned, paper):
+    if planned["rows"] and not _reason_sheet(sw, drawing, planned, paper):
         problems.append("근거표를 표가 아니라 글로 넣음")
     call(drawing, "ActivateSheet", first)
     val(drawing, "EditRebuild3")

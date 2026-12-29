@@ -10,7 +10,7 @@ import math
 import re
 
 from . import sizes
-from .com import NOCALL, as_interface, call, const, default_plane_name, origin_name, pick, select, select_origin, selected_count, val
+from .com import NOCALL, as_interface, call, const, default_plane_name, enums, origin_name, pick, select, select_origin, selected_count, switched, val
 from .predesign.spec import Q, spokes
 
 UNDER, FULLY, OVER = 2, 3, 4                                  # swConstrainedStatus_e
@@ -91,36 +91,17 @@ def define(sw, doc, names=None):
     return out
 
 
-class quiet_dimensions:
+def quiet_dimensions(sw):
     """No dialogs while dimensions are added; the user's options come back afterwards."""
-
-    def __init__(self, sw):
-        self.sw, self.saved = sw, {}
-
-    def __enter__(self):
-        wanted = {const(self.sw, "swInputDimValOnCreate", 10): False}
-        try:
-            from .com import enums
-            for name, value in enums(self.sw).items():        # "over defining dimension" prompt, named differently per release
-                low = name.lower()
-                if "overdefin" in low and "prompt" in low:
-                    wanted[int(value)] = False
-        except Exception:
-            pass
-        for toggle, state in wanted.items():
-            try:
-                self.saved[toggle] = bool(call(self.sw, "GetUserPreferenceToggle", toggle))
-                call(self.sw, "SetUserPreferenceToggle", toggle, state)
-            except Exception:
-                self.saved.pop(toggle, None)
-        return self
-
-    def __exit__(self, *_):
-        for toggle, state in self.saved.items():
-            try:
-                call(self.sw, "SetUserPreferenceToggle", toggle, state)
-            except Exception:
-                pass
+    wanted = {const(sw, "swInputDimValOnCreate", 10): False}
+    try:
+        for name, value in enums(sw).items():                 # "over defining dimension" prompt, named differently per release
+            low = name.lower()
+            if "overdefin" in low and "prompt" in low:
+                wanted[int(value)] = False
+    except Exception:
+        pass
+    return switched(sw, wanted)
 
 
 # ----------------------------------------------------------------------------------------

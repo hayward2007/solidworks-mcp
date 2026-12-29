@@ -1133,6 +1133,7 @@ class Drawing(Com):
         self.model = self._model(path)
         if self.model is None:
             return False
+        self._scale_for_first_view()
         self.views += [View(self, n) for n in ("정면도", "평면도", "우측면도")]
         return True
 
@@ -1140,8 +1141,14 @@ class Drawing(Com):
         self.model = self._model(path)
         if name not in self.model.GetModelViewNames():
             return None
+        self._scale_for_first_view()
         self.views.append(View(self, name, (x, y)))
         return self.views[-1]
+
+    def _scale_for_first_view(self):
+        """Option "automatically scale new drawing views": the first view changes the scale of the sheet."""
+        if len(self.views) == 1 and self.app.toggles.get(86):
+            self.sheets[0].properties[2:4] = [4.0, 1.0]
 
     def ClearSelection2(self, everything):
         self.picked, self.selection = None, []
@@ -1190,8 +1197,17 @@ class App(Com):
     """The SldWorks.Application object."""
 
     def __init__(self, template):
-        self.template, self.documents, self.toggles, self.ActiveDoc = str(template), [], {10: True}, None
-        self.CommandInProgress = False
+        self.template, self.documents, self.toggles, self.ActiveDoc = str(template), [], {10: True, 86: True}, None
+        self.commands = 0
+
+    @property
+    def CommandInProgress(self):
+        return self.commands > 0
+
+    @CommandInProgress.setter
+    def CommandInProgress(self, on):
+        """SolidWorks counts: every True needs its own False."""
+        self.commands = max(0, self.commands + (1 if on else -1))
 
     def RevisionNumber(self):
         return "33.1.0"
