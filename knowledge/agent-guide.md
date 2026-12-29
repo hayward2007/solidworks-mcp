@@ -26,7 +26,7 @@ summary: The one note to read before routine modelling - pre-design, build, veri
 - One script per stage; print counts and key values, never whole trees, point lists or arrays.
 - Do not read a note again that is already in the conversation. For a detail use `knowledge_search`, then one section.
 - Pictures at milestones and for every visual decision; numbers for the rest.
-- `[RUNNING]`: fetch the result with `job_result`, never repeat the call. `[BUSY]`, `[BLOCKED]`: stop and follow the text.
+- `[RUNNING]`: fetch the result with `job_result`, never repeat the call. `[BUSY]`: stop and follow the text.
 - Never modify, save or close documents the user has open unless asked. Close the parts you created once they are saved.
 
 ## Script helpers

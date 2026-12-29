@@ -105,13 +105,11 @@ def preview_compare(sw, arguments):
 # ----------------------------------------------------------------------------------------
 # versions
 # ----------------------------------------------------------------------------------------
-def revision(sw, arguments, agent="", note=None):
+def revision(sw, arguments, agent=""):
     arguments = dict(arguments)
     action = arguments.pop("action", None)
     out = revisions.run(action, sw, agent, **arguments)
     text = out.pop("text")
-    if note:
-        text += f"\nSolidWorks는 건드리지 않고 저장된 파일만 봤어요: {note}"
     images = out.pop("images", None)
     keep = {k: out[k] for k in ("version", "changed", "revision", "folder", "interface_change") if out.get(k) not in (None, False)}
     return ok(text, keep, images)

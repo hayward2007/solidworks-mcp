@@ -356,7 +356,7 @@ result = report()                        # 오류, 바디, 경계 상자, 질량
 | 토폴로지 최적화 | `topology-optimization.md` | 문제 정의(mm), 열·복합 모드, 체결부·중요 형상 안전계수 2, 자동 부피율, 결과 해석, 파트로 만들기, 가공 모드 계획 |
 | API 레시피 | `solidworks-api.md` | 검증된 SolidWorks API 호출 (스케치, 로프트, 스윕, 패턴, 구성, 메이트, 검사, STL 불러오기) |
 | 어셈블리 가이드 | `assembly-guide.md` | 조립 절차 A0–A8, 메이트·기준·자세 규칙, 기구 검증(솔버/기하 자세), 파킹, 창 닫기, 함정 표 |
-| 설계 워크플로 | `design-workflow.md` | 설계→모델링→검증→이슈 분류 플라이휠, 검증 배터리 V1–V6, 시간 제한, 루프 보고 형식 |
+| 설계 워크플로 | `design-workflow.md` | 설계→모델링→검증→이슈 분류 루프, 검증 배터리 V1–V6, 시간 제한, 루프 보고 형식 |
 
 노트를 추가하려면 같은 형식(맨 위 `title`, `tags`, `summary`와 `## ` 섹션)으로 `knowledge/`에 `.md` 파일을 넣고 Claude를 다시 시작하세요. 수치를 넣을 때는 출처(규격 번호, 카탈로그)를 함께 적어 주세요.
 
@@ -459,7 +459,7 @@ SolidWorks 지원을 가장 먼저 해요. 진행 순서:
 - [x] **열·복합 위상 최적화**: 열전도 + 대류 경계, 최대 하중·열의 2배 설계, 체결부 자동 처리와 검토, 자동 부피율
 - [x] **v5 가설계·버전 관리·완전 구속·도면**: `design_preview`, `design_revision`, `design_drawing`, `sketch_audit`
 - [ ] **v5 기능의 SolidWorks 실기 검증**(`native_check`)과 기하공차 프레임(특징 제어 틀) 자동 배치
-- [x] **표준 검증과 워크플로**: `verify_model`(V1 파트, V2 어셈블리), 어셈블리 가이드, 설계-모델링-검증 플라이휠
+- [x] **표준 검증과 워크플로**: `verify_model`(V1 파트, V2 어셈블리), 어셈블리 가이드, 설계-모델링-검증 루프
 - [ ] **가공 최적화 모드**: 2.5D 밀링·공구 반경·벽/바닥 두께 제약 (조사 완료, `topology-optimization.md`의 계획 참고)
 - [ ] **유성기어 어셈블리 자동 배치**와 3D 최적화 결과의 리모델링 보조
 
@@ -779,7 +779,7 @@ The agent searches the Markdown notes in `knowledge/`. Notes are written in Engl
 | Topology optimization | `topology-optimization.md` | problem spec in mm, thermal and combined modes, safety factor 2 on joints and critical features, automatic volume fraction, reading results, turning them into parts, machining-mode plan |
 | API recipes | `solidworks-api.md` | verified SolidWorks API calls (sketches, lofts, sweeps, patterns, configurations, mates, checks, STL import) |
 | Assembly guide | `assembly-guide.md` | assembly procedure A0-A8, mate/datum/pose rules, motion checks (solver or geometric poses), parking, closing windows, pitfall table |
-| Design workflow | `design-workflow.md` | design-model-verify-triage flywheel, verification batteries V1-V6, time boxes, loop report format |
+| Design workflow | `design-workflow.md` | design-model-verify-triage loop, verification batteries V1-V6, time boxes, loop report format |
 
 To add a note, put a `.md` file in `knowledge/` with the same layout (`title`, `tags`, `summary` at the top, `## ` sections) and restart Claude. Give a source (standard number, catalogue) for every value.
 
@@ -882,7 +882,7 @@ SolidWorks support comes first. Order of work:
 - [x] **Thermal and combined topology optimization**: heat conduction with convection films, design at 2 x maximum force and heat, automatic joint handling and checks, automatic volume fraction
 - [x] **v5 pre-design, versions, fully defined sketches, drawings**: `design_preview`, `design_revision`, `design_drawing`, `sketch_audit`
 - [ ] **Run the v5 features on SolidWorks itself** (`native_check`), and place geometric tolerance frames automatically
-- [x] **Standard verification and workflow**: `verify_model` (V1 part, V2 assembly), assembly guide, design-model-verify flywheel
+- [x] **Standard verification and workflow**: `verify_model` (V1 part, V2 assembly), assembly guide, design-model-verify loop
 - [ ] **Machining optimization mode**: 2.5D milling, tool radius, wall and floor thickness constraints (survey done; plan in `topology-optimization.md`)
 - [ ] **Planetary assembly placement** and help with remodelling 3D optimization results
 

@@ -2,9 +2,7 @@
 import importlib.util
 import json
 import os
-import sys
 import tempfile
-import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -49,13 +47,6 @@ class NativeCheckTests(unittest.TestCase):
             self.assertEqual(native_check.main(["--only", "drawing"]), 1)
         self.assertEqual([r["check"] for r in json.loads(self.report.read_text(encoding="utf-8")) if not r["ok"]], ["views, tolerances, reason table, PDF"])
         self.assertEqual(self.app.documents, [self.user])
-
-    def test_the_queue_guard_decides_first(self):
-        guard = types.ModuleType("solidworks_mcp.flywheel_guard")
-        guard.check = lambda tool, arguments: ("[BLOCKED] 사용자가 SolidWorks를 쓰는 중입니다.", None)
-        with patch.dict(sys.modules, {"solidworks_mcp.flywheel_guard": guard}):
-            self.assertEqual(native_check.main([]), 2)
-        self.assertFalse(self.report.exists())
 
 
 if __name__ == "__main__":

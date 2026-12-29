@@ -612,15 +612,6 @@ def _client() -> str:
         return ""
 
 
-def _queue_guard(tool: str):
-    """(blocked text or None, notice) of the CAD Flywheel queue, when its guard is installed next to this file.
-    
-    The guard lets every design_* call pass because those are portable; the actions below that do drive
-    SolidWorks ask it under a native name."""
-    guard = sys.modules.get(f"{__package__}.flywheel_guard")
-    return guard.check(tool, {}) if guard else (None, None)
-
-
 def _connected():
     """The SolidWorks application, started when necessary"""
     if not sw_automation.is_connected:
@@ -645,46 +636,35 @@ def _running():
 
 
 async def _design_call(name: str, arguments: dict) -> Dict:
-    """design_* tools: portable work off the SolidWorks thread, native actions on it and behind the queue guard"""
+    """design_* tools: portable work off the SolidWorks thread, native actions on it"""
     action = arguments.get("action")
-    
-    async def with_solidworks(tool, work):
-        blocked, notice = _queue_guard(tool)
-        if blocked:
-            return {**_fail(blocked), "error_code": 423, "error_name": "Blocked"}
-        result = await runtime.call(name, work, _client())
-        if notice:
-            result["message"] += f"\n{notice}"
-        return result
+    with_solidworks = lambda work: runtime.call(name, work, _client())
     
     try:
         if name == "design_preview":
             if action == "check":
                 return await asyncio.to_thread(actions.preview_check, arguments)
             run = {"build": actions.preview_build, "compare": actions.preview_compare}.get(action)
-            return await with_solidworks("build_preview", lambda: run(_connected(), arguments)) if run else _fail("action is check, build or compare")
+            return await with_solidworks(lambda: run(_connected(), arguments)) if run else _fail("action is check, build or compare")
         
         if name == "design_drawing":
             if action == "create":
-                return await with_solidworks("create_drawing", lambda: actions.drawing_create(_connected(), arguments))
+                return await with_solidworks(lambda: actions.drawing_create(_connected(), arguments))
             if arguments.get("design_id"):
                 return await asyncio.to_thread(actions.drawing_plan, arguments)
-            return await with_solidworks("read_dimensions", lambda: actions.drawing_plan(arguments, _connected().ActiveDoc))
+            return await with_solidworks(lambda: actions.drawing_plan(arguments, _connected().ActiveDoc))
         
         if name == "design_revision":
             stored_only = action == "log" or (action == "diff" and arguments.get("to") not in (None, "", "current") and not arguments.get("deep"))
             if stored_only and arguments.get("project_dir"):
                 return await asyncio.to_thread(actions.revision, None, arguments, _client())
-            blocked, notice = _queue_guard("design_revision_native")
-            if blocked and action == "restore" and arguments.get("mode") in ("values", "feature"):
-                return {**_fail(blocked), "error_code": 423, "error_name": "Blocked"}
-            return await runtime.call(name, lambda: actions.revision(None if blocked else _running(), arguments, _client(), blocked), _client())
+            return await with_solidworks(lambda: actions.revision(_running(), arguments, _client()))
         
         if name == "design_capture":
             def capture():
                 doc = _connected().ActiveDoc                    # like the other native tools; otherwise an open document looks absent
                 return _ok(name, design_dispatch(name, arguments, native_doc=doc))
-            return await runtime.call(name, capture, _client())
+            return await with_solidworks(capture)
         
         return _ok(name, await asyncio.to_thread(design_dispatch, name, arguments))
     except (ValueError, RuntimeError, OSError) as e:              # the message says what to change

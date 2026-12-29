@@ -1,6 +1,6 @@
 ---
-title: Design - model - verify flywheel with standard verification batteries
-tags: workflow, 워크플로, flywheel, 플라이휠, loop, 루프, iteration, 반복, design, 설계, modeling, 모델링, verification, 검증, battery, 검증 절차, issue, 이슈, triage, 분류, time box, 시간 제한, stop rule, report, 보고, safety factor, 안전율, close window, 창 닫기
+title: Design - model - verify loop with standard verification batteries
+tags: workflow, 워크플로, loop, 루프, iteration, 반복, design, 설계, modeling, 모델링, verification, 검증, battery, 검증 절차, issue, 이슈, triage, 분류, time box, 시간 제한, stop rule, report, 보고, safety factor, 안전율, close window, 창 닫기
 authority: internal_guide
 source: repository:knowledge/design-workflow.md (lessons from the differential session, 2026-10)
 checked: 2026-10-23
@@ -8,7 +8,7 @@ applicability: Every SolidWorks design task through this server; product-design-
 summary: Each loop runs Design, Model, Verify and Triage with fixed gates, fixed check batteries and time boxes; every failed check becomes a classified issue that feeds the next loop or the procedures themselves.
 ---
 
-# Design - model - verify flywheel
+# Design - model - verify loop
 
 Verification is not shortened. It is made routine: the same batteries in the same order with
 the same output rows, time boxes on open-ended work, and every failure written down as an issue
@@ -20,7 +20,7 @@ with a class and a destination. Problems then show up as rows, not as a long sea
        |                                                +--> procedures: guide, battery, tool (method, tool issues)
        +------------------ loop report <----------------+
 ```
-A loop ends with a loop report. The flywheel effect: TOOL and METHOD issues change the guides,
+A loop ends with a loop report. TOOL and METHOD issues change the guides,
 batteries or tools in the same loop, so the next task does not pay for them again.
 
 ## Stage D: design and specification
