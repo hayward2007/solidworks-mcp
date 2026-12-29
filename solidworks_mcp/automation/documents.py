@@ -194,12 +194,9 @@ class DocumentOperations:
                                   SwErrors.swSuccess,
                                   {"path": filepath, "method": method_used})
             else:
-                # Save in place
-                result = doc.Save3(0, 0, 0)
-                
-                if result != 0:
-                    return self._result(False, f"Save failed (code {result})",
-                                      SwErrors.swFileSaveError)
+                problem = self._save_in_place(doc)
+                if problem:
+                    return self._result(False, problem, SwErrors.swFileSaveError)
                 
                 path = self._get_doc_path(doc)
                 return self._result(True, f"Saved: {path}",
@@ -208,6 +205,15 @@ class DocumentOperations:
         except Exception as e:
             logger.error(f"Save error: {e}\n{traceback.format_exc()}")
             return self._result(False, f"Error: {e}", SwErrors.swFileSaveError)
+    
+    def _save_in_place(self, doc) -> str:
+        """Empty when the document was saved to its own file, else what is wrong"""
+        if not self._get_doc_path(doc):
+            return "Not saved: the document has no file yet, save it with save_document(filepath=...)."
+        errors, warnings = com.byref_int(), com.byref_int()
+        if com.call(doc, "Save3", 1, errors, warnings):             # 1 = silent; the codes are output arguments
+            return ""
+        return f"Save failed (code {errors.value})."
     
     def close_document(self, save: bool = False) -> Dict:
         """
@@ -226,8 +232,9 @@ class DocumentOperations:
             
             title = self._get_doc_title(doc)
             
-            if save:
-                doc.Save3(0, 0, 0)
+            problem = self._save_in_place(doc) if save else None
+            if problem:
+                return self._result(False, f"{problem} The document stays open.", SwErrors.swFileSaveError)
             
             self._sw_app.CloseDoc(title)
             

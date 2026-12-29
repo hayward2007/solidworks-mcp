@@ -97,7 +97,8 @@ class ToolTests(unittest.TestCase):
 
     def test_a_modelling_script_redraws_once(self):
         self.call("create_new_part", skip_preview="시험")
-        look = "print(getattr(doc.FeatureManager, 'Enable' + 'FeatureTree'), getattr(doc.ActiveView, 'Enable' + 'GraphicsUpdate'))"
+        self.call("execute_python", code="store['part'] = doc.FeatureManager, doc.ActiveView")
+        look = "print(getattr(store['part'][0], 'EnableFeat' + 'ureTree'), getattr(store['part'][1], 'EnableGraph' + 'icsUpdate'))"
         self.assertIn("True True", self.call("execute_python", code=look))                          # reads only
         self.assertIn("False False", self.call("execute_python", code=look + "  # InsertSketch"))
         self.assertIn("False True", self.call("execute_python", code=look + "  # InsertSketch, SaveAs3"))   # thumbnail

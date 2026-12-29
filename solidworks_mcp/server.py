@@ -71,7 +71,7 @@ sw_automation = SolidWorksAutomation()
 _INSTRUCTIONS_FILE = Path(__file__).parent / "instructions.md"
 SERVER_INSTRUCTIONS = _INSTRUCTIONS_FILE.read_text(encoding="utf-8") if _INSTRUCTIONS_FILE.exists() else None
 server = Server("solidworks-mcp-server", instructions=SERVER_INSTRUCTIONS)
-runtime = Runtime(around=lambda: swcom.uninterrupted(sw_automation.app))
+runtime = Runtime(around=lambda: swcom.uninterrupted(_running()))
 
 
 # ============================================================================

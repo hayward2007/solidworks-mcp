@@ -79,11 +79,12 @@ def preview_build(sw, arguments):
              if out["linked"] else "변수 연결은 하지 않음 (치수 값은 가설계와 같음)",
              f"재질 {out['material']}" if out.get("material") else "라이브러리 재질을 찾지 못해 밀도만 넣음"]
     if path:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         error = call(doc, "SaveAs3", path, 0, 1)
         lines.append(f"저장: {path}" if not error and os.path.exists(path) else f"저장하지 못함 (오류 {error}): {path}")
     else:
         lines.append("아직 저장 안 함")
-    return ok("\n".join(lines), {"document": out["document"], "design_id": result["id"]}, _picture(sw, doc))
+    return ok("\n".join(lines), {"document": val(doc, "GetTitle"), "design_id": result["id"]}, _picture(sw, doc))
 
 
 def preview_compare(sw, arguments):
