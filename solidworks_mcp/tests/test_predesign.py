@@ -178,6 +178,21 @@ class KernelTests(unittest.TestCase):
                 for dim in named(design):
                     self.assertAlmostEqual(native[dim["native"]], dim["value"], places=6, msg=dim["name"])
 
+    def test_teeth_follow_the_involute_and_say_what_does_not_fit(self):
+        from solidworks_mcp.gears.geometry import Gear
+        from solidworks_mcp.predesign import solid
+        volume = lambda name: solid.volume(solid.build(spec.load(PARTS[name])).shape)
+        pinion, ring = Gear(1, 20, backlash=0.03), Gear(1, 40, backlash=0.05, internal=True)
+        self.assertAlmostEqual(volume("pinion on a shaft"), math.pi * 7.5 ** 2 * 10 + pinion.transverse_area() * 10, delta=0.02)
+        body = ring.transverse_area(rim_diameter=60) * 15 + math.pi * (30 ** 2 - 22.5 ** 2) * 5
+        self.assertAlmostEqual(volume("ring gear in a housing"), body, delta=0.05)
+        part = json.loads(json.dumps(PARTS["pinion on a shaft"]))
+        for change, message in (({"z": 21}, "21 teeth of module 1 have a tip circle of 23 mm"), ({"of": "teeth"}, "names a round extrude"),
+                                ({"z": 20.5}, "whole number of teeth"), ({"z": 12}, "undercut|tip circle")):
+            wrong = {**part, "features": part["features"][:2] + [{**part["features"][2], **change}]}
+            with self.assertRaisesRegex(spec.SpecError, message):
+                spec.load(wrong)
+
     def test_wrong_direction_is_noticed_and_a_wrong_solid_stops_the_build(self):
         from solidworks_mcp.predesign import build
         result = self.evaluate(EXAMPLE)
@@ -218,7 +233,8 @@ class KernelTests(unittest.TestCase):
         for name, part in PARTS.items():
             if any(f["op"] in ("fillet", "chamfer", "shell") for f in part["features"]) or not part.get("params"):
                 continue                                             # the stand-in cannot renew those features
-            for variable in part["params"]:
+            toothed = any(f["op"] == "teeth" for f in part["features"])
+            for variable in [n for n in part["params"] if n == "b" or not toothed]:      # the teeth are computed for one tip circle
                 with self.subTest(f"{name}: {variable}"):
                     design = spec.load(part)
                     out = build.build(self.sw, design, self.evaluate(part))

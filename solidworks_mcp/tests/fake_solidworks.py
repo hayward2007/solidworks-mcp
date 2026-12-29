@@ -108,17 +108,17 @@ class Point(Com):
 class Segment(Com):
     def __init__(self, sketch, kind, points, sense=1):
         self.sketch, self.kind, self.points, self.sense, self.ConstructionGeometry = sketch, kind, points, sense, False
-        self.radius = math.dist(*[(p.X, p.Y) for p in points[:2]]) if kind != "line" else 0.0
+        self.radius = math.dist(*[(p.X, p.Y) for p in points[:2]]) if kind in ("circle", "arc") else 0.0
         sketch.segments.append(self)
 
     def Select4(self, append, data):
         return self.sketch.doc.pick(self, append, 0)
 
     def GetStartPoint2(self):
-        return self.points[0 if self.kind == "line" else 1]
+        return self.points[1 if self.kind == "arc" else 0]
 
     def GetEndPoint2(self):
-        return self.points[1 if self.kind == "line" else 2]
+        return self.points[2 if self.kind == "arc" else -1]
 
     def GetCenterPoint2(self):
         return self.points[0]
@@ -165,10 +165,11 @@ class Sketch(Com):
 
     def equations(self):
         """Residual functions over {point id: [x, y]} and {segment index: radius}."""
-        out = []
+        out, done = [], set()
+        fixed = {self.root(p).id for name, items in self.relations if name == "sgFIXED" for e in items for p in ([e] if isinstance(e, Point) else e.points)}
         for s_index, seg in enumerate(self.segments):
-            if seg.kind == "arc":
-                for end in seg.points[1:]:
+            if seg.kind == "arc":                                # between fixed points one of the two says it all
+                for end in seg.points[1:2 if all(self.root(p).id in fixed for p in seg.points) else 3]:
                     out.append(("arc", lambda P, R, c=seg.points[0], e=end, k=s_index: math.dist(P(c), P(e)) - R(k)))
         index = {id(s): i for i, s in enumerate(self.segments)}
         zero = (0.0, 0.0)
@@ -192,6 +193,11 @@ class Sketch(Com):
                 out.append((name, lambda P, R, a=segs[0], b=segs[1]: math.dist(*map(P, a.points)) - math.dist(*map(P, b.points))))
             elif name == "sgSAMELENGTH":
                 out.append((name, lambda P, R, a=segs[0], b=segs[1]: R(index[id(a)]) - R(index[id(b)])))
+            elif name == "sgFIXED":
+                for e in items:
+                    for p in (p for p in ([e] if isinstance(e, Point) else e.points) if self.root(p).id not in done):
+                        done.add(self.root(p).id)                # a shared end point is fixed once
+                        out += [(name, lambda P, R, p=p, i=i, v=(p.X, p.Y)[i] * 1000: P(p)[i] - v) for i in (0, 1)]
             elif name == "sgPARALLEL":
                 out.append((name, lambda P, R, a=segs[0], b=segs[1]: _turn(P, a, b)))
             elif name == "sgTANGENT":
@@ -209,7 +215,7 @@ class Sketch(Com):
         import numpy as np
         free = [p for p in self.points if self.root(p) is p]
         slot = {p.id: 2 * i for i, p in enumerate(free)}
-        rounds = {i: 2 * len(free) + k for k, i in enumerate(i for i, s in enumerate(self.segments) if s.kind != "line")}
+        rounds = {i: 2 * len(free) + k for k, i in enumerate(i for i, s in enumerate(self.segments) if s.kind in ("circle", "arc"))}
         start = np.zeros(2 * len(free) + len(rounds))
         for p in free:
             start[slot[p.id]:slot[p.id] + 2] = p.X * 1000, p.Y * 1000
@@ -625,7 +631,7 @@ class SketchManager(Com):
 
     def CreateLine(self, x0, y0, z0, x1, y1, z1):
         s = self._exact()
-        return Segment(s, "line", [Point(s, x0, y0), Point(s, x1, y1)])
+        return self._weld(Segment(s, "line", [Point(s, x0, y0), Point(s, x1, y1)]))
 
     CreateCenterLine = CreateLine
 
@@ -645,7 +651,20 @@ class SketchManager(Com):
 
     def CreateArc(self, xc, yc, zc, x0, y0, z0, x1, y1, z1, sense):
         s = self._exact()
-        return Segment(s, "arc", [Point(s, xc, yc), Point(s, x0, y0), Point(s, x1, y1)], sense)
+        return self._weld(Segment(s, "arc", [Point(s, xc, yc), Point(s, x0, y0), Point(s, x1, y1)], sense))
+
+    def CreateSpline2(self, coordinates, simulate):
+        s, flat = self._exact(), _plain(coordinates)
+        return self._weld(Segment(s, "spline", [Point(s, *flat[i:i + 2]) for i in range(0, len(flat), 3)]))
+
+    def _weld(self, made):
+        """Equal end points become one point with an end that is there already."""
+        sketch, ends = self.ActiveSketch, lambda s: {"arc": s.points[1:], "circle": []}.get(s.kind, [s.points[0], s.points[-1]])
+        for end in ends(made):
+            for other in (p for s in sketch.segments if s is not made and (s.kind, made.kind) != ("line", "line") for p in ends(s)):
+                if sketch.root(other) is not sketch.root(end) and math.dist((end.X, end.Y), (other.X, other.Y)) < 1e-9:
+                    sketch.joined[sketch.root(end).id] = sketch.root(other)
+        return made
 
     def CreatePoint(self, x, y, z):
         return Point(self._exact(), x, y)
@@ -692,6 +711,8 @@ class FeatureManager(Com):
                     a, b = s.GetStartPoint2(), s.GetEndPoint2()
                     if s.kind == "line":
                         edges.append(solid._line(sketch.model(a.X, a.Y), sketch.model(b.X, b.Y)))
+                    elif s.kind == "spline":
+                        edges.append(solid._spline([sketch.model(p.X, p.Y) for p in s.points]))
                     else:
                         c = s.points[0]
                         t0, t1 = math.atan2(a.Y - c.Y, a.X - c.X), math.atan2(b.Y - c.Y, b.X - c.X)

@@ -25,7 +25,7 @@ from .. import sizes as grid
 
 PLANES = {"XY": (0, 1, 2), "XZ": (0, 2, 1), "YZ": (1, 2, 0)}        # plane -> (u axis, v axis, normal axis)
 AXES = {"X": 0, "Y": 1, "Z": 2}
-OPS = ("extrude", "cut", "hole", "revolve", "revolve_cut", "fillet", "chamfer", "shell", "polar", "linear", "mirror")
+OPS = ("extrude", "cut", "hole", "teeth", "revolve", "revolve_cut", "fillet", "chamfer", "shell", "polar", "linear", "mirror")
 MATERIALS = {"AL6061": 2700.0, "AL7075": 2810.0, "AL5052": 2680.0, "S45C": 7850.0, "SS400": 7850.0, "SUS304": 7930.0,
              "POM": 1410.0, "PLA": 1240.0, "PETG": 1270.0, "ABS": 1040.0, "PA-CF": 1200.0, "TI64": 4430.0, "BRASS": 8500.0}
 _ID = re.compile(r"[A-Za-z가-힣_][0-9A-Za-z가-힣_\-]{0,39}")
@@ -290,6 +290,7 @@ class _Loader:
         note = str(raw.get("note", ""))
         keys = {"extrude": {"on", "sketch", "depth", "dir"}, "cut": {"on", "sketch", "depth", "dir"},
                 "hole": {"on", "at", "grid", "polar", "d", "clear", "tap", "depth", "cbore", "dir"},
+                "teeth": {"of", "module", "z", "x", "backlash", "pressure_angle"},
                 "revolve": {"axis", "profile", "angle"}, "revolve_cut": {"axis", "profile", "angle"},
                 "fillet": {"r", "edges"}, "chamfer": {"c", "edges"}, "shell": {"t", "open"},
                 "polar": {"of", "count", "axis"}, "linear": {"of", "count", "pitch", "dir"}, "mirror": {"of", "plane"}}[op]
@@ -354,6 +355,38 @@ class _Loader:
                              {"shapes": shapes, "depth": deep, "dir": made.data["dir"], "mid": False, "through": False,
                               "hole": {"thread": thread, "type": "cbore", "standard": raw["cbore"] is True}},
                              f"{thread} 볼트 머리 자리" if thread else "카운터보어", made.where))
+
+    def _teeth(self, fid, raw, note):
+        """Spur teeth (ISO 21771, basic rack ISO 53 A) cut into a round boss, or into a round hole for a ring gear.
+
+        'of' is the extrude or cut whose circle around the axis is the tip circle; the teeth run over its depth and one
+        tooth space is centred on the first axis of the plane, as in create_gear."""
+        from ..gears.geometry import Gear, nearest_module
+        name = raw.get("of")
+        base = self.by_id.get(name)
+        if base is None or base.op not in ("extrude", "cut") or base.data.get("depth") is None or base.data["mid"]:
+            raise SpecError(f"{fid}: 'of' names a round extrude (or a round cut for a ring gear) with a depth")
+        round_ones = [s for s in base.data["shapes"] if s["kind"] == "circle" and "grid" not in s and "polar" not in s
+                      and all(abs(q.value) < 1e-9 for q in s["at"])]
+        if not round_ones or (base.op == "cut" and len(base.data["shapes"]) > 1):
+            raise SpecError(f"{fid}: '{name}' needs a circle around the axis: the tip circle of the teeth")
+        module, z = self.q(raw.get("module", 0), f"{fid} module", True), self.q(raw.get("z", 0), f"{fid} z", True)
+        if z.value != int(z.value) or not 6 <= z.value <= 400:
+            raise SpecError(f"{fid}: z is a whole number of teeth from 6 to 400")
+        shift, backlash = self.q(raw.get("x", 0), f"{fid} x"), self.q(raw.get("backlash", 0.04 * module.value), f"{fid} backlash")
+        pressure = self.q(raw.get("pressure_angle", 20), f"{fid} pressure_angle", True)
+        gear = Gear(module.value, int(z.value), pressure.value, profile_shift=shift.value, backlash=backlash.value, internal=base.op == "cut")
+        tip = max((s["d"] for s in round_ones), key=lambda q: q.value)
+        if abs(tip.value - gear.da) > 1e-6:
+            raise SpecError(f"{fid}: {int(z.value)} teeth of module {module.value:g} have a tip circle of {gear.da:.6g} mm, "
+                            f"but '{name}' has {tip.value:g} mm")
+        if gear.checks():
+            raise SpecError(f"{fid}: {'; '.join(gear.checks())}")
+        off = "" if nearest_module(module.value) == module.value else f", 모듈 {module.value:g}은 ISO 54 우선 모듈이 아님"
+        kind = "내접기어" if gear.internal else "평기어"
+        self.add(Feature(fid, "teeth", base.plane, base.offset, {
+            "of": name, "gear": gear, "module": module, "z": z, "backlash": backlash, "depth": base.data["depth"], "dir": base.data["dir"],
+            "mid": False, "through": False}, note or f"{kind} 모듈 {module.value:g}, 잇수 {int(z.value)}, 압력각 {pressure.value:g}°, 치형 ISO 53 A{off}", name))
 
     def _revolve(self, fid, raw, note, op="revolve"):
         axis = str(raw.get("axis", "Z")).upper()
@@ -517,6 +550,9 @@ def number_issues(design):
 
 def _literals(feature):
     data = feature.data
+    if feature.op == "teeth":                                    # everything else belongs to the feature that it cuts
+        yield "backlash", data["backlash"], "length"
+        return
     if feature.offset.value:
         yield "offset", feature.offset, "length"
     for key in ("depth", "size", "pitch"):

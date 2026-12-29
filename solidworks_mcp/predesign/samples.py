@@ -44,6 +44,16 @@ PARTS = {
     "half turned about X": {"name": "f", "features": [
         {"id": "body", "op": "revolve", "axis": "X", "profile": [[10, -20], [25, -20], [25, 20], [10, 20]], "angle": 180}]},
     "cone about Y": {"name": "g", "features": [{"id": "body", "op": "revolve", "axis": "Y", "profile": [[0, 0], [20, 0], [10, 30], [0, 30]]}]},
+    "pinion on a shaft": {"name": "j", "params": {
+        "b": 10, "tip": {"v": 22, "basis": "calc", "why": "d + 2 m"}, "j": {"v": 0.03, "basis": "calc", "why": "backlash of the output"}}, "features": [
+        {"id": "shaft", "op": "extrude", "on": "XY@-10", "sketch": [{"circle": 15}], "depth": 10},
+        {"id": "blank", "op": "extrude", "sketch": [{"circle": "tip"}], "depth": "b"},
+        {"id": "teeth", "op": "teeth", "of": "blank", "module": 1, "z": 20, "backlash": "j"}]},
+    "ring gear in a housing": {"name": "k", "params": {"tip": {"v": 38, "basis": "calc", "why": "d - 2 m"}}, "features": [
+        {"id": "ring", "op": "extrude", "sketch": [{"circle": 60}], "depth": 20},
+        {"id": "seat", "op": "cut", "on": "ring.top", "sketch": [{"circle": 45}], "depth": 5},
+        {"id": "bore", "op": "cut", "on": "ring.bottom", "sketch": [{"circle": "tip"}], "depth": 15},
+        {"id": "teeth", "op": "teeth", "of": "bore", "module": 1, "z": 40, "backlash": 0.05}]},
     "shelled box": {"name": "h", "features": [
         {"id": "box", "op": "extrude", "sketch": [{"rect": [80, 60]}], "depth": 30},
         {"id": "r", "op": "fillet", "r": 10, "edges": {"parallel": "Z", "of": "box"}},

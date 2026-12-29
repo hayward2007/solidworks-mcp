@@ -103,6 +103,25 @@ def draw_segments(sm, segments, dx=0.0, dy=0.0) -> int:
     return made
 
 
+def _fix(doc, sm):
+    """Everything in the open sketch was computed: fix it where it is, so the sketch is fully defined."""
+    sk = com.val(sm, "ActiveSketch")
+    com.call(doc, "ClearSelection2", True)
+    drawn = [s for s in (com.val(sk, "GetSketchSegments") or ()) if com.pick(s, True)]
+    if drawn:
+        com.call(doc, "SketchAddConstraints", "sgFIXED")
+    com.call(doc, "ClearSelection2", True)
+
+
+def blank(sw, doc, diameters, name="Blank sketch"):
+    """Circles around the axis with named diameters: {role: mm}."""
+    from ..constraints import Sketch
+    with Sketch(sw, doc, "front", name) as s:
+        for role, d in diameters.items():
+            s.circle((0, 0), d, role=role)
+    return s.feature
+
+
 def sketch(doc, plane_name, draw, name):
     """2D sketch on a plane; draw(sketch_manager) creates entities in mm via draw_segments.
     Entities go straight to the database (no snapping), so tiny teeth stay exact.
@@ -115,6 +134,7 @@ def sketch(doc, plane_name, draw, name):
     sm.AddToDB = True
     try:
         draw(sm)
+        _fix(doc, sm)
         sk = com.val(sm, "ActiveSketch")
         contours = com.val(sk, "GetSketchContours") if sk is not None else None
         n = len(contours) if contours else 0
@@ -131,6 +151,7 @@ def sketch3d_line(doc, p0, p1, name):
     sm.AddToDB = True
     try:
         com.call(sm, "CreateLine", p0[0] * MM, p0[1] * MM, p0[2] * MM, p1[0] * MM, p1[1] * MM, p1[2] * MM)
+        _fix(doc, sm)
     finally:
         sm.AddToDB = False
         com.call(sm, "Insert3DSketch", True)
@@ -168,6 +189,7 @@ def sketch3d(doc, draw, name):
     sm.AddToDB = True
     try:
         draw(sm)
+        _fix(doc, sm)
     finally:
         sm.AddToDB = False
         com.call(sm, "Insert3DSketch", True)
@@ -318,19 +340,17 @@ def build_cylindrical_gear(sw, gear: geo.Gear, face_width: float, bore: float = 
         r_rim = (rim_diameter / 2) if rim_diameter else gear.rf + 3 * gear.mn
         if r_rim <= gear.rf + 0.5 * gear.mn:
             raise ValueError("rim_diameter too small for the root diameter %.3f" % gear.df)
-        radii = [gear.ra, r_rim]
+        radii, circles = [gear.ra, r_rim], {"tip_d": 2 * gear.ra, "rim_d": 2 * r_rim}
         bore = 0.0
     else:
         if bore and bore / 2 >= gear.rf - 0.5 * gear.mn:
             raise ValueError("bore too large for the root diameter %.3f" % gear.df)
-        radii = [gear.ra] + ([bore / 2] if bore else [])
+        radii, circles = [gear.ra] + ([bore / 2] if bore else []), {"tip_d": 2 * gear.ra, **({"bore_d": bore} if bore else {})}
     hub_r = 0.0
     if gear.beta and not gear.internal and not bore:
         hub_r = 0.5 * gear.rf                    # construction bore, filled by the hub later
-        radii = [gear.ra, hub_r]
-    blank_sk, _ = sketch(doc, front, lambda sm: [com.call(sm, "CreateCircleByRadius", 0.0, 0.0, 0.0, r * MM)
-                                                 for r in radii], "Blank sketch")
-    extrude(doc, blank_sk, w, "Gear blank")
+        circles["core_d"] = 2 * hub_r
+    extrude(doc, blank(sw, doc, circles), w, "Gear blank")
     axis = z_axis(doc)
     loop = gear.tooth_space()
     space_sk, contours = sketch(doc, front, lambda sm: draw_segments(sm, loop["segments"]), "Tooth space sketch")
@@ -353,9 +373,7 @@ def build_cylindrical_gear(sw, gear: geo.Gear, face_width: float, bore: float = 
     if herringbone:
         _mirror_about_end_face(doc, gear, bore if not hub_r else 2 * hub_r, w)
     if hub_r:
-        h_sk, _ = sketch(doc, front, lambda sm: com.call(sm, "CreateCircleByRadius", 0.0, 0.0, 0.0,
-                                                        hub_r * MM), "Hub sketch")
-        extrude(doc, h_sk, b, "Hub")
+        extrude(doc, blank(sw, doc, {"hub_d": 2 * hub_r}, "Hub sketch"), b, "Hub")
     key = None
     if keyway and bore and not gear.internal:
         key = keyway_for_bore(bore)

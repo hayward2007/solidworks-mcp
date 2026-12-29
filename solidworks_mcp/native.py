@@ -102,10 +102,11 @@ def _marked(doc, reference, reference_mark, feats, feature_mark):
         raise RuntimeError("cannot select the features to repeat")
 
 
-def circular_pattern(doc, about, feats, count):
-    """Equal spacing over 360 degrees (FeatureCircularPattern5, 14 arguments)."""
+def circular_pattern(doc, about, feats, count, geometry=False):
+    """Equal spacing over 360 degrees (FeatureCircularPattern5, 14 arguments). geometry: copy the faces instead of solving
+    the feature again for every position, which is what many equal teeth need."""
     _marked(doc, about, 1, feats, 4)
-    return call(doc.FeatureManager, "FeatureCircularPattern5", int(count), 2 * math.pi, False, "NULL", False, True,
+    return call(doc.FeatureManager, "FeatureCircularPattern5", int(count), 2 * math.pi, False, "NULL", bool(geometry), True,
                 False, False, False, False, 1, 0.0, "NULL", False)
 
 

@@ -10,7 +10,7 @@ import math
 import re
 
 from . import sizes
-from .com import NOCALL, as_interface, call, const, default_plane_name, enums, origin_name, pick, select, select_origin, selected_count, snapped, switched, val
+from .com import NOCALL, arr, as_interface, call, const, default_plane_name, enums, origin_name, pick, select, select_origin, selected_count, snapped, switched, val
 from .predesign.spec import Q, spokes
 
 UNDER, FULLY, OVER = 2, 3, 4                                  # swConstrainedStatus_e
@@ -89,6 +89,16 @@ def define(sw, doc, names=None):
                 entry["after"] = before
             out.append(entry)
     return out
+
+
+def fix(doc, entities):
+    """The Fix relation for sketch entities that were drawn from computed points."""
+    call(doc, "ClearSelection2", True)
+    for entity in entities:
+        if not pick(entity, True):
+            raise SketchError("cannot select a sketch entity to fix it")
+    call(doc, "SketchAddConstraints", "sgFIXED")
+    call(doc, "ClearSelection2", True)
 
 
 def quiet_dimensions(sw):
@@ -442,6 +452,25 @@ class Sketch:
                 text = (q.value / 2, -out) if axis == 0 else (-out, q.value / 2)
                 self.dimension(name, roles[axis], q, text, corner[k], "origin")
         return sides, corner
+
+    def outline(self, segments):
+        """Closed outline from computed points (a tooth space): arcs, lines and splines in plane coordinates, mm.
+
+        The flank is a calculated curve, so there is no handful of sizes to give it: the outline is fixed where it was
+        calculated, and nothing can drag it out of shape."""
+        turn, made = 1 if self._u[0] * self._v[1] - self._u[1] * self._v[0] > 0 else -1, []
+        for s in segments:
+            if s["type"] == "arc":
+                self._reach(s["start"], s["end"])
+                made.append(self._create("CreateArc", *self.xy(s["center"]), 0.0, *self.xy(s["start"]), 0.0, *self.xy(s["end"]), 0.0,
+                                         turn if s["ccw"] else -turn))
+            elif len(s["points"]) > 2:
+                self._reach(*s["points"])
+                made.append(self._create("CreateSpline2", arr([c for p in s["points"] for c in (*self.xy(p), 0.0)]), False))
+            else:
+                made.append(self.line(*s["points"]))
+        fix(self.doc, made)
+        return made
 
     def draw(self, shape):
         """A shape of the pre-design spec with its grid or polar repetition."""

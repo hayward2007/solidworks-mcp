@@ -128,6 +128,8 @@ def drawing_text(design: Design):
                     left_out |= {f"angle{'' if i == 0 else i + 1}@{sketch}" for i in range(len(turns)) if i or not keep_first}
         if seat:
             left_out |= {d["native"] for d in named(design) if d["feature"] == f.id and re.match(r"(pitch_[xy]|pcd|x|y|angle)\d*@", d["name"])}
+        if f.op == "teeth":
+            left_out.add(f"depth@{f.id}")                                        # the face width of the blank says it
         if f.op == "chamfer":
             texts[f"c@{f.id}"] = ("C", "")
             left_out.add(f"D2@{f.id}")

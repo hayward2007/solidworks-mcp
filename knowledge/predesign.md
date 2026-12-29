@@ -37,6 +37,7 @@ Lengths mm, angles degrees, frame X forward, Y left, Z up, origin on the main ax
 |---|---|
 | extrude, cut | `on`: XY, XZ, YZ, `XY@10`, `plate.top`, `plate.bottom`; `sketch`: shapes; `depth`: number (cut also `through`); `dir`: `+`, `-`, `mid`. On a face, material grows outward and a cut goes inward |
 | hole | `on`, `at` (one or several points), `grid` or `polar`; one of `d`, `clear: "M6"` (ISO 273 medium), `tap: "M6"`; `depth` (default through); `cbore: true` or `[d, depth]` |
+| teeth | `of`: the round extrude (gear) or round cut (ring gear) whose circle is the tip circle; `module`, `z`, `backlash` (of the mesh, default 0.04 m), `x`, `pressure_angle`. Spur teeth, ISO 21771 with the ISO 53 A rack; tip circle d + 2 m (1 + x), inside d - 2 m (1 - x). Put it last: it is the slow step |
 | revolve, revolve_cut | `axis` X, Y, Z; `profile`: [[radius, height], ...]; `angle` |
 | fillet, chamfer | `r` or `c`; `edges` |
 | shell | `t`, `open`: the open face, e.g. `box.top` |

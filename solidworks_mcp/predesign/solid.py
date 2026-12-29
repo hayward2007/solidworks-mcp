@@ -117,6 +117,22 @@ def _arc(a, mid, b):
     return BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(_pnt(a), _pnt(mid), _pnt(b)).Value()).Edge()
 
 
+def _spline(points):
+    """Cubic spline through the points (natural ends), as SolidWorks draws it."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
+    from OCP.GeomAPI import GeomAPI_Interpolate
+    try:
+        from OCP.collections import HArray1_gp_Pnt as Points
+    except ImportError:
+        from OCP.TColgp import TColgp_HArray1OfPnt as Points
+    row = Points(1, len(points))
+    for i, p in enumerate(points, 1):
+        row.SetValue(i, _pnt(p))
+    curve = GeomAPI_Interpolate(row, False, 1e-9)
+    curve.Perform()
+    return BRepBuilderAPI_MakeEdge(curve.Curve()).Edge()
+
+
 def _explore(shape, what):
     from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SOLID
     from OCP.TopExp import TopExp_Explorer
@@ -136,20 +152,34 @@ def solids(shape):
     return _explore(shape, "solid")
 
 
-def volume(shape):
+def _integral(shape):
+    """Volume integral of a solid. The plain one is exact for flat and round faces but 0.1 % off for faces between tooth
+    flanks, so shapes with free curves take the adaptive one (seconds for a ring gear: the last result is kept)."""
     from OCP.BRepGProp import BRepGProp
     from OCP.GProp import GProp_GProps
+    if _last and shape.IsEqual(_last[0]):
+        return _last[1]
     props = GProp_GProps()
-    _static(BRepGProp, "VolumeProperties")(shape, props)
-    return props.Mass()
+    if any(edge_info(e).kind == "other" for e in _explore(shape, "edge")):
+        _static(BRepGProp, "VolumePropertiesGK")(shape, props, 1e-5, False, True, True, False, False)
+        _last[:] = [shape, props]
+    else:
+        _static(BRepGProp, "VolumeProperties")(shape, props)
+    return props
+
+
+_last = []                                                       # [shape, its integral]
+
+
+def volume(shape):
+    return _integral(shape).Mass()
 
 
 def properties(shape):
     """Volume (mm3), area (mm2) and centre of volume (mm)."""
     from OCP.BRepGProp import BRepGProp
     from OCP.GProp import GProp_GProps
-    solid, skin = GProp_GProps(), GProp_GProps()
-    _static(BRepGProp, "VolumeProperties")(shape, solid)
+    solid, skin = _integral(shape), GProp_GProps()
     _static(BRepGProp, "SurfaceProperties")(shape, skin)
     c = solid.CentreOfMass()
     return {"volume_mm3": solid.Mass(), "area_mm2": skin.Mass(), "center_mm": [c.X(), c.Y(), c.Z()]}
@@ -317,6 +347,50 @@ def _extrusion(feature, body):
             start, sign = start - length / 2, 1
     faces = faces_of(data["shapes"], feature.plane, start, feature.id)
     return _join([_prism(face, _unit(normal, sign * length)) for face in faces])
+
+
+def tooth_wire(segments, plane, w):
+    """Closed wire of a tooth space (gears.geometry) in a sketch plane."""
+    P, edges = (lambda p: to3d(plane, p[0], p[1], w)), []
+    for s in segments:
+        if s["type"] == "arc":
+            (cx, cy), r, middle = s["center"], s["radius"], (s["a0"] + s["a1"]) / 2
+            edges.append(_arc(P(s["start"]), P((cx + r * math.cos(middle), cy + r * math.sin(middle))), P(s["end"])))
+        elif len(s["points"]) > 2:
+            edges.append(_spline([P(p) for p in s["points"]]))
+        else:
+            edges.append(_line(P(s["points"][0]), P(s["points"][1])))
+    return _wire(edges)
+
+
+def _teeth(feature):
+    """All tooth spaces of a gear as separate solids."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.gp import gp_Ax1, gp_Trsf
+    data, normal = feature.data, PLANES[feature.plane][2]
+    face = BRepBuilderAPI_MakeFace(tooth_wire(data["gear"].tooth_space()["segments"], feature.plane, feature.offset.value), True)
+    if not face.IsDone():
+        raise SpecError(f"{feature.id}: the tooth space does not make a face")
+    space, out = _prism(face.Face(), _unit(normal, data["dir"] * data["depth"].value)), []
+    if volume(space) < 0:
+        space = space.Reversed()
+    for i in range(int(data["z"].value)):
+        turn = gp_Trsf()
+        turn.SetRotation(gp_Ax1(_pnt((0, 0, 0)), _dir(_unit(normal))), 2 * math.pi * i / data["z"].value)
+        out.append(_moved(space, turn))
+    return out
+
+
+def _cut_all(body, tools):
+    """One boolean for many tools: 80 single cuts would take a minute."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+    op = BRepAlgoAPI_Cut()
+    op.SetArguments(shape_list([body]))
+    op.SetTools(shape_list(tools))
+    op.Build()
+    if not op.IsDone():
+        raise SpecError("the teeth could not be cut in the geometry kernel")
+    return op.Shape()
 
 
 def _revolution(feature):
@@ -523,7 +597,7 @@ def build(design):
         raise RuntimeError(f"the pre-design kernel is not installed; run: {INSTALL}")
     body, tools, edges, faces, steps = None, {}, {}, {}, []
     for feature in design.features:
-        before = volume(body) if body is not None else 0.0
+        before = steps[-1]["volume_mm3"] if steps else 0.0
         if feature.op in ("fillet", "chamfer"):
             body, edges[feature.id] = _round(body, feature, tools)
         elif feature.op == "shell":
@@ -538,6 +612,9 @@ def build(design):
                     body = _boolean(kind, body, copy)
                     made.append(copy)
             tools[feature.id] = _join(made) if len(made) == 1 else _compound(made)
+        elif feature.op == "teeth":
+            spaces = _teeth(feature)
+            tools[feature.id], body = _compound(spaces), _cut_all(body, spaces)
         else:
             tool = _revolution(feature) if feature.op.startswith("revolve") else _extrusion(feature, body)
             tools[feature.id] = tool
@@ -545,12 +622,13 @@ def build(design):
                 body = tool
             else:
                 body = _boolean("fuse" if feature.op in ("extrude", "revolve") else "cut", body, tool)
-        after = volume(body)
+        now = properties(body)
+        after = now["volume_mm3"]
         if after <= 0:
             raise SpecError(f"{feature.id}: nothing is left of the part")
         if feature.op != "mirror" and abs(after - before) < 1e-6:
             raise SpecError(f"{feature.id}: changes nothing; check its position and direction")
-        steps.append({"id": feature.id, "volume_mm3": after, "center_mm": properties(body)["center_mm"]})
+        steps.append({"id": feature.id, "volume_mm3": after, "center_mm": now["center_mm"]})
     return Built(body, tools, edges, faces, steps)
 
 

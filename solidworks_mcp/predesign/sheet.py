@@ -139,6 +139,8 @@ def collect(design, result):
             out.views[view]["leaders"].append(Leader(at, f"{len(edges)}× {mark}{size}" if len(edges) > 1 else mark + size, [f"{mark.lower()}@{key}"]))
         elif f.op == "shell":
             out.notes.append(f"{key}: 벽 두께 {_num(data['size'].value)}")
+        elif f.op == "teeth":
+            out.notes.append(f"{key}: {f.note}")
         elif f.op == "mirror":
             out.notes.append(f"{_sources(data)}: {f.plane} 평면 대칭")
         else:

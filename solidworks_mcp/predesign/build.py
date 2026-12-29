@@ -136,6 +136,27 @@ class _Builder:
         if data["depth"] is not None:
             self.link(made, {"depth": data["depth"]})
 
+    def teeth(self, f):
+        """One tooth space, then the rest as a pattern around the axis."""
+        data, axis = f.data, {"XY": "Z", "XZ": "Y", "YZ": "X"}[f.plane]
+        sketch = self.sketch(f, lambda s: s.outline(data["gear"].tooth_space()["segments"]))
+        about, made = native.axis(self.doc, axis), {}
+
+        def run(reverse):
+            if made.get("space") is not None:
+                native.delete(self.doc, made["space"])                    # the pattern of the first try is gone already
+            self.select(sketch)
+            made["space"] = native.cut(self.doc, data["depth"].value, reverse)
+            if made["space"] is None:
+                return None
+            made["space"].Name = f"{f.id} space"
+            return native.circular_pattern(self.doc, about, [made["space"]], data["z"].value, geometry=True)
+        order = (False, True) if data["dir"] < 0 else (True, False)
+        pattern = self.attempt(f, [lambda r=r: run(r) for r in order])
+        pattern.Name = f"{f.id} pattern"
+        made["space"].Name = f.id
+        self.link(made["space"], {"depth": data["depth"]})
+
     def revolve(self, f):
         data, axis = f.data, AXES[f.data["axis"]]
         points, u_axis = data["points"], PLANES[f.plane][0]
@@ -202,7 +223,7 @@ class _Builder:
         self.link(made, {"count": data["count"], "pitch": data["pitch"]})
 
     def run(self):
-        steps = {"extrude": self.extrude, "cut": self.extrude, "revolve": self.revolve, "revolve_cut": self.revolve,
+        steps = {"extrude": self.extrude, "cut": self.extrude, "teeth": self.teeth, "revolve": self.revolve, "revolve_cut": self.revolve,
                  "fillet": self.edges, "chamfer": self.edges, "shell": self.shell, "polar": self.repeat, "linear": self.repeat,
                  "mirror": self.repeat}
         for f in self.design.features:
