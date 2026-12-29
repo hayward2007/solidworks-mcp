@@ -272,6 +272,9 @@ class Sketch(Com):
     def GetSketchContours(self):
         return self.loops()
 
+    def GetSketchPoints2(self):
+        return tuple(self.points) or None
+
     def loops(self):
         """Closed outlines as lists of non-construction segments in order."""
         left, out = [s for s in self.segments if not s.ConstructionGeometry], []
@@ -995,8 +998,25 @@ class Part(Com):
         if name == "6061 합금":
             self.MaterialIdName, self.density = f"db|{name}|1", 2700.0
 
+    def SaveAs(self, path):
+        return self.SaveAs3(path, 0, 0) == 0
+
+    def Save3(self, options, errors, warnings):
+        assert hasattr(errors, "value") and hasattr(warnings, "value"), "type mismatch: the codes are output arguments"
+        errors.value = 0 if self.path else 2
+        self.dirty = self.dirty and not self.path
+        return bool(self.path)
+
+    def SetSaveFlag(self):
+        self.dirty = True
+
     def SaveAs3(self, path, version, options):
         from pathlib import Path
+        if path.lower().endswith(".png"):                       # blank while the view is not drawn
+            from PIL import Image
+            drawn = self.ActiveView.EnableGraphicsUpdate and self.shape is not None
+            (Image.linear_gradient("L") if drawn else Image.new("L", (256, 256), 255)).convert("RGB").save(path)
+            return 0
         dims = [(f.Name, d.Name, d.SystemValue) for f in self.tree for d in (f.sketch.dims if f.sketch else f.dims)]
         Path(path).write_bytes(repr((dims, [(f.Name, f.suppressed) for f in self.tree], self.equations.items)).encode())
         if not options & 2:
