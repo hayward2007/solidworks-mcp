@@ -380,10 +380,12 @@ def _reason_sheet(sw, drawing, planned, paper):
 
 
 def create(sw, model, planned, path=None, paper="A3", configured_template=None, height_axis="Y"):
-    """Make, save and export the drawing of a saved part or assembly. Returns {drawing, pdf, scale, problems}.
+    """Make, save and export the drawing of a saved part or assembly. Returns {drawing, pdf, scale, problems, model_saved}.
 
+    Tolerances, numbers and hole counts belong to the model's dimensions: closed without saving the model, they are
+    gone from the drawing too. So the model is saved as well, unless it had other unsaved changes before.
     height_axis: the model axis that points up in the front view, Z for parts built from a pre-design."""
-    from .com import call, const, new_document, switched, val
+    from .com import call, const, new_document, save_in_place, switched, val
     source = str(val(model, "GetPathName") or "")
     if not source:
         raise DrawingError("save the part first: a drawing refers to the file")
@@ -394,6 +396,7 @@ def create(sw, model, planned, path=None, paper="A3", configured_template=None, 
         path += ".SLDDRW"
     if os.path.exists(path):
         raise DrawingError(f"{path} already exists; give another path")
+    only_ours = not val(model, "GetSaveFlag")
     wanted, problems = _set_tolerances(model, planned)
     code, width, height = PAPERS[paper]
     drawing = new_document(sw, "drawing", configured_template, (code, width, height))
@@ -418,6 +421,7 @@ def create(sw, model, planned, path=None, paper="A3", configured_template=None, 
     error = call(drawing, "SaveAs3", path, 0, 1)
     if error or not os.path.exists(path):
         raise DrawingError(f"the drawing '{title}' was made but not saved (error {error}); it is still open")
+    model_saved = only_ours and not save_in_place(model)
     pdf = os.path.splitext(path)[0] + ".pdf"
     if call(drawing, "SaveAs3", pdf, 0, 3) or not os.path.exists(pdf):
         problems.append(f"PDF로 내보내지 못함 (글꼴 '{FONT}'이 있는지 확인)")
@@ -425,7 +429,7 @@ def create(sw, model, planned, path=None, paper="A3", configured_template=None, 
             os.remove(pdf)                                                          # written, but without the model edges
         pdf = None
     return {"drawing": path, "pdf": pdf, "scale": f"{scale[0]}:{scale[1]}", "paper": paper,
-            "tolerances": sum(r["kind"] == "size" for r in planned["rows"]), "problems": problems}
+            "tolerances": sum(r["kind"] == "size" for r in planned["rows"]), "problems": problems, "model_saved": model_saved}
 
 
 def sizes_from_document(doc):

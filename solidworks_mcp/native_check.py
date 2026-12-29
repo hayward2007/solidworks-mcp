@@ -197,12 +197,24 @@ def versions_and_drawing(sw, checks, close, folder, wanted):
 
         def make():
             call(sw, "ActivateDoc3", val(doc, "GetTitle"), False, 2, com.byref_int())
+            com.save_in_place(doc)                                                     # as a user would before drawing
             made = _draw(sw, doc, plan, str(folder / "plate.SLDDRW"), close)
             views = [val(v, "GetName2") for v in drawing._views(val(sw, "ActiveDoc"))]
             if len(views) != 4:
                 return False, f"views: {views}"
-            return not made["problems"] and Path(made["pdf"] or "").is_file(), made
-        checks.run("drawing", "views, tolerances, reason table, PDF", make)
+            return not made["problems"] and made["model_saved"] and Path(made["pdf"] or "").is_file(), made
+        made = checks.run("drawing", "views, tolerances, reason table, PDF", make)
+
+        def again():
+            """The tolerances live in the part, so both files are needed on disk."""
+            drawn = val(sw, "ActiveDoc")
+            for title in (val(drawn, "GetTitle"), val(doc, "GetTitle")):
+                call(sw, "CloseDoc", title)
+            call(sw, "OpenDoc6", str(folder / "plate.SLDDRW"), 3, 1, "", com.byref_int(), com.byref_int())
+            numbers = {call(display, "GetText", drawing.BELOW) for _, display, _ in drawing._displayed(val(sw, "ActiveDoc"))}
+            return {"T1", "T2"} <= numbers, sorted(numbers)
+        if made:                                                                       # only then the active document is ours to close
+            checks.run("drawing", "tolerances are there after closing and opening", again)
 
 
 def main(argv=None):

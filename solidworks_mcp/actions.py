@@ -163,7 +163,10 @@ def drawing_create(sw, arguments):
     out = drawing.create(sw, doc, planned, arguments.get("path"), arguments.get("paper") or "A3", None if template == "auto" else template,
                          "Y" if design is None else "Z")
     lines = [f"도면 저장: {out['drawing']} ({out['paper']}, {out['scale']})", f"PDF: {out['pdf']}" if out["pdf"] else "",
-             f"공차 {out['tolerances']}개를 파트 치수에 넣고 번호를 붙였어요. 이유는 2쪽 표에 있어요. 파트는 아직 저장 안 함"]
+             f"공차 {out['tolerances']}개를 모델 치수에 넣고 번호를 붙였어요. 이유는 2쪽 표에 있어요." if out["tolerances"] else "",
+             "공차와 번호는 모델 파일에 들어 있어서 모델도 저장했어요." if out["model_saved"] else
+             "⚠ 모델에 저장 안 한 변경이 있어서 모델은 저장하지 않았어요. 저장하지 않고 닫으면 도면의 공차와 번호도 사라져요: "
+             "사용자에게 확인하고 open_document로 모델을 활성화한 뒤 save_document"]
     lines += [f"확인 필요: {p}" for p in out["problems"] + planned["warnings"]]
     return ok("\n".join(line for line in lines if line) + "\n\n" + drawing.markdown({**planned, "warnings": []}))
 

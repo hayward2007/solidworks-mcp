@@ -140,6 +140,12 @@ def byref_double(value=0.0):
     return win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_R8, float(value))
 
 
+def save_in_place(doc):
+    """Save a document to its own file, without a dialog. Returns 0, or the error code of SolidWorks."""
+    errors, warnings = byref_int(), byref_int()                 # output arguments: plain numbers are a type mismatch
+    return 0 if call(doc, "Save3", 1, errors, warnings) else int(errors.value) or 1
+
+
 def features(doc):
     """All top-level features of a document, in tree order."""
     out, feat = [], val(doc, "FirstFeature")

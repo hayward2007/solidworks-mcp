@@ -39,7 +39,7 @@ class NativeCheckTests(unittest.TestCase):
 
     def test_runs_every_step_and_leaves_only_the_users_document(self):
         self.assertEqual(native_check.main(["--only", "tools,revision,drawing"]), 0)
-        self.assertEqual(len(json.loads(self.report.read_text(encoding="utf-8"))), 12)
+        self.assertEqual(len(json.loads(self.report.read_text(encoding="utf-8"))), 13)
         self.assertEqual(self.app.documents, [self.user])
         self.assertIs(self.app.ActiveDoc, self.user)
 

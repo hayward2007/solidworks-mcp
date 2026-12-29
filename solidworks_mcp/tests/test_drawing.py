@@ -169,6 +169,18 @@ class NativeDrawingTests(unittest.TestCase):
         with self.assertRaisesRegex(drawing.DrawingError, "already exists"):
             drawing.create(self.sw, self.part, self.plan)
 
+    def test_the_part_is_saved_with_its_tolerances_unless_it_had_other_changes(self):
+        """They belong to the part: closed without saving it, they are gone from the drawing."""
+        path = str(self.folder / "plate.SLDPRT")
+        for other_changes in (False, True):
+            self.part.SaveAs3(path, 0, 1)
+            self.part.dirty = other_changes
+            out = drawing.create(self.sw, self.part, self.plan, str(self.folder / f"{other_changes}.SLDDRW"))
+            self.assertEqual((out["model_saved"], self.part.GetSaveFlag()), (not other_changes, other_changes))
+            self.sw.CloseDoc("plate" if self.part.GetTitle() == "plate" else self.part.GetTitle())
+            self.assertEqual(self.part.Parameter("d@seat sketch").Tolerance.fit, None if other_changes else "H7")
+            self.sw.OpenDoc6(path, 1, 1, "", None, None)
+
     def test_without_tolerances_there_is_one_sheet(self):
         self.part.SaveAs3(str(self.folder / "plate.SLDPRT"), 0, 1)
         drawing.create(self.sw, self.part, drawing.make_plan([], design=self.design))

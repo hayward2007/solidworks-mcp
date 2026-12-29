@@ -210,10 +210,8 @@ class DocumentOperations:
         """Empty when the document was saved to its own file, else what is wrong"""
         if not self._get_doc_path(doc):
             return "Not saved: the document has no file yet, save it with save_document(filepath=...)."
-        errors, warnings = com.byref_int(), com.byref_int()
-        if com.call(doc, "Save3", 1, errors, warnings):             # 1 = silent; the codes are output arguments
-            return ""
-        return f"Save failed (code {errors.value})."
+        error = com.save_in_place(doc)
+        return f"Save failed (code {error})." if error else ""
     
     def close_document(self, save: bool = False) -> Dict:
         """

@@ -312,16 +312,16 @@ def _along(P, line, centre, point):
 
 
 class Tolerance(Com):
-    def __init__(self):
-        self.Type, self.fit, self.low, self.high = 0, None, 0.0, 0.0
+    def __init__(self, doc):
+        self.doc, self.Type, self.fit, self.low, self.high = doc, 0, None, 0.0, 0.0
 
     def SetFitValues(self, hole, shaft):
         assert self.Type in (7, 8, 9) and bool(hole) != bool(shaft)
-        self.fit = hole or shaft
+        self.fit, self.doc.dirty = hole or shaft, True
 
     def SetValues(self, low, high):
         assert self.Type, "values are not taken while the tolerance type is none"
-        self.low, self.high = low, high
+        self.low, self.high, self.doc.dirty = low, high, True
 
     def GetMaxValue(self):
         return self.high
@@ -330,7 +330,7 @@ class Tolerance(Com):
 class Dimension(Com):
     def __init__(self, owner, name, value, kind=0):
         self.owner, self._name, self.SystemValue, self.kind, self.DrivenState = owner, name, value, kind, 2
-        self.Type2, self.Tolerance, self.texts = 2, Tolerance(), {}
+        self.Type2, self.Tolerance, self.texts = 2, Tolerance(owner.doc), {}
 
     @property
     def Name(self):
@@ -1067,10 +1067,17 @@ class View(Com):
 
 
 class Shown(Com):
-    """A model dimension on a drawing view, and its annotation."""
+    """A model dimension on a drawing view, and its annotation. Its texts belong to the model."""
 
     def __init__(self, view, dim):
-        self.view, self.dim, self.texts, self.precision = view, dim, {}, None
+        self.view, self.dim, self.precision = view, dim, None
+
+    @property
+    def texts(self):
+        return self.dim.texts
+
+    def GetText(self, part):
+        return self.texts.get(part, "")
 
     def GetDimension2(self, index):
         return self.dim
@@ -1249,7 +1256,7 @@ class App(Com):
 
     def __init__(self, template):
         self.template, self.documents, self.toggles, self.ActiveDoc = str(template), [], {10: True, 86: True}, None
-        self.commands, self.numbers = 0, {38: 0.5}
+        self.commands, self.numbers, self.closed = 0, {38: 0.5}, {}
 
     @property
     def CommandInProgress(self):
@@ -1300,8 +1307,19 @@ class App(Com):
         return self.ActiveDoc
 
     def CloseDoc(self, title):
+        for doc in self.documents:
+            if doc.GetTitle() == title and doc.path:
+                self.closed[doc.path] = doc
+                for dim in [d for f in doc.tree for d in (f.sketch.dims if f.sketch else f.dims)] if isinstance(doc, Part) and doc.dirty else ():
+                    dim.Tolerance, dim.texts = Tolerance(doc), {}               # never saved, so never there again
+                doc.dirty = False
         self.documents = [d for d in self.documents if d.GetTitle() != title]
         self.ActiveDoc = self.documents[-1] if self.documents else None
+
+    def OpenDoc6(self, path, kind, options, configuration, errors, warnings):
+        self.ActiveDoc = self.closed.pop(path)
+        self.documents.append(self.ActiveDoc)
+        return self.ActiveDoc
 
     def GetMathUtility(self):
         class Utility(Com):
