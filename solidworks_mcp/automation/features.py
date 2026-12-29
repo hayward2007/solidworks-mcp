@@ -447,7 +447,7 @@ class FeatureOperations:
             radius_m = self._units.to_meters(radius, unit)
             
             # FIXED: FeatureFillet3 takes 14 arguments; the old call sent 15 and always failed
-            feat = native.fillet(doc, radius_m)
+            feat = native.fillet(doc, radius_m * 1000)
             if feat is None:
                 return self._result(False,
                     "Fillet failed - select edges first (native.select_edges in execute_python), or the radius does not fit",
@@ -477,12 +477,10 @@ class FeatureOperations:
             if err:
                 return err
             
-            import math
             dist_m = self._units.to_meters(distance, unit)
-            angle_rad = math.radians(angle)
             
             # FIXED: InsertFeatureChamfer takes (options, type, width, angle, ...), 8 arguments
-            feat = native.chamfer(doc, dist_m, angle_rad)
+            feat = native.chamfer(doc, dist_m * 1000, angle)
             if feat is None:
                 return self._result(False,
                     "Chamfer failed - select edges first (native.select_edges in execute_python), or the size does not fit",

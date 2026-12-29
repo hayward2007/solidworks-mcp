@@ -330,7 +330,7 @@ with Sketch(sw, doc, "top", "plate sketch") as s:      # mm, 끝나면 완전 �
     s.rectangle((0, 0), (P["w"], P["h"]))
     s.circle((0, 0), 10)
 call(s.feature, "Select2", False, 0)
-native.extrude(doc, P["t"] * mm).Name = "plate"
+native.extrude(doc, P["t"]).Name = "plate"            # mm
 result = report()                        # 오류, 바디, 경계 상자, 질량
 ```
 
@@ -753,7 +753,7 @@ with Sketch(sw, doc, "top", "plate sketch") as s:      # mm, fully defined at th
     s.rectangle((0, 0), (P["w"], P["h"]))
     s.circle((0, 0), 10)
 call(s.feature, "Select2", False, 0)
-native.extrude(doc, P["t"] * mm).Name = "plate"
+native.extrude(doc, P["t"]).Name = "plate"            # mm
 result = report()                        # errors, bodies, box, mass
 ```
 

@@ -31,12 +31,12 @@ summary: The one note to read before routine modelling - pre-design, build, veri
 
 ## Script helpers
 `val(obj, "Member")` reads, `call(obj, "Method", ...)` calls, `put(obj, "Property", index, value)` writes a property with arguments; `arr`, `strings`, `byref_int`, `byref_bool`, `byref_double`, `select`, `plane("front")`, `feats()`, `feat(name)`, `active()`, `report()`, `render("iso")`, `store` (kept between calls), `new_document("part")`, `mm`, `deg`. API units are metres and radians.
-`native` holds the long argument lists: `extrude`, `cut`, `revolve`, `fillet`, `chamfer`, `shell`, `offset_plane`, `axis`, `circular_pattern`, `linear_pattern`, `mirror`, `select_edges(doc, [points in mm])`, `select_face`.
+`Sketch` and `native` take mm and degrees. `native` holds the long argument lists: `extrude`, `cut`, `revolve`, `fillet`, `chamfer`, `shell`, `offset_plane`, `axis`, `circular_pattern`, `linear_pattern`, `mirror`, `select_edges(doc, [points])`, `select_face`.
 ```python
 with Sketch(sw, doc, "front", "seat sketch") as s:      # mm; front (x, y), top (x, z), right (y, z)
     s.circle((0, 0), 22)                                 # also rectangle, slot, polygon
 call(s.feature, "Select2", False, 0)
-native.cut(doc, 7 * mm).Name = "seat"
+native.cut(doc, 7).Name = "seat"
 result = report()
 ```
 

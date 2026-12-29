@@ -144,10 +144,11 @@ print(sm.AddToDB, [name for name, _ in val(sm, 'ActiveSketch').relations])""")
 with Sketch(sw, doc, "right", "plate sketch") as s:
     s.rectangle((10, 20), (60, 40)); s.circle((15, 10), 5); s.slot((0, 25), (10, 5), 90)
 call(s.feature, "Select2", False, 0)
-native.extrude(doc, 10 * mm).Name = "plate"
+native.extrude(doc, 10).Name = "plate"
 result = (s.status, native.select_edges(doc, [(5, 40, 40)]))
 """)
         self.assertIn('=== Result ===\n["fully",1]', text)
+        self.assertIn("lengths are mm here", self.call("execute_python", code="native.extrude(doc, 10 * mm)"))
         self.assertNotIn("[스케치]", text)
         self.assertIn('"open_sketches"', self.call("verify_model"))
 

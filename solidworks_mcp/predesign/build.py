@@ -81,7 +81,7 @@ class _Builder:
             name = where.replace(".", " ") or f"{plane} {offset.value:g}"
             base, axis = {"XY": "front", "XZ": "top", "YZ": "right"}[plane], PLANES[plane][2]
             for sign in (1, -1):                              # the flip option is checked against the real position
-                feat = native.offset_plane(self.doc, base, sign * offset.value * MM, name)
+                feat = native.offset_plane(self.doc, base, sign * offset.value, name)
                 at = tuple(val(val(feat, "GetSpecificFeature2"), "Transform").ArrayData)[9 + axis]
                 if abs(at - offset.value * MM) < 1e-8:
                     break
@@ -124,7 +124,7 @@ class _Builder:
         data = f.data
         sketch = self.sketch(f, lambda s: [s.draw(shape) for shape in data["shapes"]])
         end = native.THROUGH_ALL if data["through"] else native.MID_PLANE if data["mid"] else native.BLIND
-        depth = 0.0 if data["through"] else data["depth"].value * MM
+        depth = 0.0 if data["through"] else data["depth"].value
         make = native.extrude if f.op == "extrude" else native.cut
 
         def run(reverse):
@@ -161,7 +161,7 @@ class _Builder:
 
         def run(reverse):
             self.select(sketch)
-            return native.revolve(self.doc, math.radians(data["angle"].value), f.op == "revolve_cut", reverse)
+            return native.revolve(self.doc, data["angle"].value, f.op == "revolve_cut", reverse)
         full = data["angle"].value >= 360
         made = self.attempt(f, [lambda r=r: run(r) for r in ((False,) if full else (False, True))])
         self.link(made, {"angle": data["angle"]})
@@ -173,7 +173,7 @@ class _Builder:
             found = native.select_edges(self.doc, wanted)
             if found != len(wanted):
                 raise BuildError(f"{f.id}: found {found} of {len(wanted)} edges in SolidWorks")
-            size = f.data["size"].value * MM
+            size = f.data["size"].value
             return native.fillet(self.doc, size) if f.op == "fillet" else native.chamfer(self.doc, size)
         self.link(self.attempt(f, [run]), {"r" if f.op == "fillet" else "c": f.data["size"]})
 
@@ -181,7 +181,7 @@ class _Builder:
         def run():
             if not native.select_face(self.doc, self.result["faces"][f.id]):
                 raise BuildError(f"{f.id}: the open face was not found")
-            return native.shell(self.doc, f.data["size"].value * MM)
+            return native.shell(self.doc, f.data["size"].value)
         self.link(self.attempt(f, [run]), {"t": f.data["size"]})
 
     def repeat(self, f):
@@ -197,7 +197,7 @@ class _Builder:
             made = self.attempt(f, [lambda: native.circular_pattern(self.doc, about, feats, count)])
             self.link(made, {"count": data["count"]})
             return
-        pitch, order = data["pitch"].value * MM, (False, True) if data["sign"] > 0 else (True, False)
+        pitch, order = data["pitch"].value, (False, True) if data["sign"] > 0 else (True, False)
         made = self.attempt(f, [lambda r=r: native.linear_pattern(self.doc, about, feats, count, pitch, r) for r in order])
         self.link(made, {"count": data["count"], "pitch": data["pitch"]})
 
