@@ -1267,6 +1267,11 @@ class App(Com):
         """SolidWorks counts: every True needs its own False."""
         self.commands = max(0, self.commands + (1 if on else -1))
 
+    StartupProcessCompleted = True
+
+    def GetCurrentLicenseType(self):
+        return 7                                                # swLicenseType_Full_Premium
+
     def RevisionNumber(self):
         return "33.1.0"
 

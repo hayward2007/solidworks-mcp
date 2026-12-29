@@ -9,7 +9,7 @@ summary: Calls and argument lists that are known to work through this server, pl
 ## Rules that prevent most failures
 - Late binding: read zero-argument members with `val(obj, "Name")`, call methods that take arguments with `call(obj, "Name", ...)`. Never write `obj.GetType()`.
 - The API uses metres and radians (`mm`, `deg` helpers); `Sketch` and `native` take mm and degrees.
-- Sketch entities land exactly on the given coordinates: the server draws them straight into the database (`AddToDB`), however the script calls them, and gives an exactly horizontal or vertical line that relation. The plain API call snaps to what is near on the screen without an error: measured 0.2 to 0.5 mm off in 100 to 500 mm parts, and 7 to 14 mm off or not drawn at all with a 2 m plate in view.
+- Sketch entities land exactly on the given coordinates: the server draws them straight into the database (`AddToDB`), however the script calls them, and gives an exactly horizontal or vertical line that relation. The plain API call snaps to what is near on the screen without an error: measured 0.2 to 0.5 mm off in 100 to 500 mm parts, and with a 2 m plate in view one small circle 7 mm off or more and another not drawn at all.
 - While a script models, the view and the feature tree are redrawn once at the end (about twice as fast). `render()` works as usual; a script that saves or calls `SaveBMP` keeps the view on.
 - Localized UI: default planes and origin are named per language (Korean: 정면, 윗면, 우측면, 원점). Use `plane("front")`. Feature type names (`GetTypeName2`) are language independent.
 - Named views like "*Isometric" fail in localized UI: use view ids, `call(doc, "ShowNamedView2", "", 7)` (1 front, 2 back, 3 left, 4 right, 5 top, 6 bottom, 7 iso).
@@ -113,6 +113,10 @@ Temporary body booleans are fast (about 0.3 s for two gears) and accept mirror t
 - PDF with Korean notes: in the default font (Century Gothic) or 맑은 고딕, `SaveAs3(pdf, 0, 3)` answers 1 and the views come out without model edges. 굴림 works.
 - The first view changes the scale of the sheet when "automatically scale new drawing views" is on (toggle 86).
 - `InsertModelAnnotations3` brings the depth of blind holes only with hidden-feature dimensions on. Select dimensions with `Select2`; `Select3` answers False through late binding. `AlignDimensions(0, 0.0)` arranges the selected dimensions of one view.
+
+## Starting and connecting
+- `GetActiveObject("SldWorks.Application")` finds the running SolidWorks. `Dispatch` starts another one when none is registered yet (`SLDWORKS.exe -Embedding`): hidden, and not with the edition that the user gets from the desktop. The server starts it through the shell (`explorer.exe <path>`) and waits for `StartupProcessCompleted`.
+- `sw.GetCurrentLicenseType()`: 0 Standard, 6 Professional, 7 Premium.
 
 ## Speed from another process
 - Every call waits for the idle work of SolidWorks, 13 to 20 ms; with `sw.CommandInProgress = True` it takes about 0.3 ms. The property counts: every True needs its own False. The server sets it around each tool call and takes back whatever is left.

@@ -49,8 +49,8 @@ HORIZONTAL, VERTICAL, OVER_DEFINED = 4, 5, 4                    # swConstraintTy
 
 def _exactly(draw, manager, name, *args):
     """Draw straight into the database. The plain call snaps to points, quadrants and lines that are near on the screen:
-    measured on SolidWorks 2025, a centre 0.5 mm off in a 60 mm part, and with a 2 m plate in view small circles 2 to
-    7 mm off or not drawn at all, without an error. End points at the same place still become one point."""
+    measured on SolidWorks 2025, centres 0.2 to 0.5 mm off in parts of 100 to 500 mm, and with a 2 m plate in view one
+    small circle 7 mm off or more and another not drawn, without an error. Equal end points still become one point."""
     try:
         snaps = not manager.AddToDB
     except Exception:

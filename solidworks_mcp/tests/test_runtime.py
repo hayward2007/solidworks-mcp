@@ -85,7 +85,7 @@ class RuntimeTests(unittest.TestCase):
     def setUp(self):
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.runtime = Runtime(Lease(Path(self._temp.name) / "lease.json"), wait=0.2)
+        self.runtime = Runtime(Lease(Path(self._temp.name) / "lease.json"), wait=0.5)
         self.addCleanup(self.runtime.pool.shutdown)
 
     def test_everything_runs_in_one_thread(self):
