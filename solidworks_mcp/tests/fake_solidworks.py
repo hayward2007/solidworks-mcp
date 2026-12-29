@@ -8,6 +8,7 @@ sketch is "fully defined" only when the relations and dimensions really fix ever
 Argument counts follow the published API signatures, and plane axes follow what was measured on SolidWorks
 2025 (knowledge/solidworks-api.md). Passing here is not a substitute for a run on SolidWorks itself.
 """
+import functools
 import importlib.machinery
 import itertools
 import math
@@ -20,7 +21,8 @@ ARGUMENTS = {  # method -> number of arguments in the SolidWorks 2025 API
     "InsertRefPlane": 6, "FeatureCircularPattern5": 14, "FeatureLinearPattern5": 22, "InsertMirrorFeature2": 5,
     "SelectByID2": 9, "FullyDefineSketch": 10, "CreateLine": 6, "CreateArc": 10, "CreateCircleByRadius": 4, "SaveAs3": 3,
     "OpenDoc6": 6, "ActivateDoc3": 4, "EditRollback": 2, "NewDocument": 4, "AddDimension2": 3, "CreateDrawViewFromModelView3": 5, "Create3rdAngleViews2": 1, "CreateUnfoldedViewAt3": 4,
-    "InsertModelAnnotations3": 6, "NewSheet3": 10, "InsertTableAnnotation2": 7, "SetColumnWidth": 3, "SetProperties2": 8,
+    "InsertModelAnnotations3": 6, "NewSheet3": 10, "InsertTableAnnotation2": 7, "SetColumnWidth": 3, "SetRowHeight": 3, "SetProperties2": 8,
+    "SetPrecision3": 4, "SetDisplayMode3": 4, "SetUserPreferenceTextFormat": 3, "AlignDimensions": 2,
 }
 
 
@@ -72,8 +74,14 @@ class Com:
             def checked(*args):
                 assert len(args) == ARGUMENTS[name], f"{name} takes {ARGUMENTS[name]} arguments, got {len(args)}"
                 return member(*args)
-            return checked
-        return member
+            return _drawn(self, name, checked)
+        return _drawn(self, name, member)
+
+
+def _drawn(owner, name, member):
+    """What com.draw_exactly() does to the objects of pywin32."""
+    from solidworks_mcp import com
+    return functools.partial(com._exactly, member, owner, name) if name in com.DRAWN and callable(member) else member
 
 
 def _plain(value):
@@ -129,6 +137,21 @@ class Sketch(Com):
             def apply(self, x, y, z):
                 return {"front": (x, y, z), "top": (x, -z, y), "right": (-z, y, x)}[sketch.plane.base]
         return Transform()
+
+    Is3D = False
+
+    @property
+    def RelationManager(self):
+        sketch = self
+
+        class Relations(Com):
+            def AddRelation(self, entities, kind):
+                sketch.relations.append(({4: "sgHORIZONTAL2D", 5: "sgVERTICAL2D"}[kind], list(_plain(entities))))
+                return sketch.relations[-1]
+
+            def DeleteRelation(self, relation):
+                sketch.relations.remove(relation)
+        return Relations()
 
     def model(self, x, y):
         """Model point (mm) of sketch coordinates (metres)."""
@@ -249,6 +272,9 @@ class Sketch(Com):
     def GetSketchContours(self):
         return self.loops()
 
+    def GetSketchPoints2(self):
+        return tuple(self.points) or None
+
     def loops(self):
         """Closed outlines as lists of non-construction segments in order."""
         left, out = [s for s in self.segments if not s.ConstructionGeometry], []
@@ -286,16 +312,16 @@ def _along(P, line, centre, point):
 
 
 class Tolerance(Com):
-    def __init__(self):
-        self.Type, self.fit, self.low, self.high = 0, None, 0.0, 0.0
+    def __init__(self, doc):
+        self.doc, self.Type, self.fit, self.low, self.high = doc, 0, None, 0.0, 0.0
 
     def SetFitValues(self, hole, shaft):
         assert self.Type in (7, 8, 9) and bool(hole) != bool(shaft)
-        self.fit = hole or shaft
+        self.fit, self.doc.dirty = hole or shaft, True
 
     def SetValues(self, low, high):
         assert self.Type, "values are not taken while the tolerance type is none"
-        self.low, self.high = low, high
+        self.low, self.high, self.doc.dirty = low, high, True
 
     def GetMaxValue(self):
         return self.high
@@ -304,7 +330,7 @@ class Tolerance(Com):
 class Dimension(Com):
     def __init__(self, owner, name, value, kind=0):
         self.owner, self._name, self.SystemValue, self.kind, self.DrivenState = owner, name, value, kind, 2
-        self.Type2, self.Tolerance, self.texts = 2, Tolerance(), {}
+        self.Type2, self.Tolerance, self.texts = 2, Tolerance(owner.doc), {}
 
     @property
     def Name(self):
@@ -601,6 +627,15 @@ class SketchManager(Com):
         s = self._exact()
         return Segment(s, "line", [Point(s, x0, y0), Point(s, x1, y1)])
 
+    CreateCenterLine = CreateLine
+
+    def CreateCornerRectangle(self, x0, y0, z0, x1, y1, z1):
+        corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        return tuple(self.CreateLine(*a, 0.0, *b, 0.0) for a, b in zip(corners, corners[1:] + corners[:1]))
+
+    def CreateCircle(self, x, y, z, xr, yr, zr):
+        return self.CreateCircleByRadius(x, y, z, math.dist((x, y), (xr, yr)))
+
     def CreateCircleByRadius(self, x, y, z, r):
         s = self._exact()
         seg = Segment(s, "circle", [Point(s, x, y), Point(s, x + r, y)])
@@ -623,7 +658,7 @@ class SketchManager(Com):
 
 class FeatureManager(Com):
     def __init__(self, doc):
-        self.doc = doc
+        self.doc, self.EnableFeatureTree = doc, True
 
     def EditRollback(self, where, name):
         self.doc.rolled_to = name if where == 4 else None
@@ -804,7 +839,7 @@ class Part(Com):
         self.Extension, self.SketchManager, self.FeatureManager = Extension(self), SketchManager(self), FeatureManager(self)
         self.equations = Equations(self)
         self.ConfigurationManager = types.SimpleNamespace(ActiveConfiguration=types.SimpleNamespace(Name="기본"))
-        self.SelectionManager = SelectionManager(self)
+        self.SelectionManager, self.ActiveView = SelectionManager(self), types.SimpleNamespace(EnableGraphicsUpdate=True)
 
     # --- selection and tree ---
     def pick(self, item, append, mark):
@@ -949,6 +984,9 @@ class Part(Com):
     def ViewZoomtofit2(self):
         pass
 
+    def GraphicsRedraw2(self):
+        assert self.ActiveView.EnableGraphicsUpdate and self.FeatureManager.EnableFeatureTree
+
     def GetBodies2(self, kind, visible):
         from solidworks_mcp.predesign import solid
         return [Body(self, s) for s in solid.solids(self.shape)] if self.shape is not None else None
@@ -960,8 +998,25 @@ class Part(Com):
         if name == "6061 합금":
             self.MaterialIdName, self.density = f"db|{name}|1", 2700.0
 
+    def SaveAs(self, path):
+        return self.SaveAs3(path, 0, 0) == 0
+
+    def Save3(self, options, errors, warnings):
+        assert hasattr(errors, "value") and hasattr(warnings, "value"), "type mismatch: the codes are output arguments"
+        errors.value = 0 if self.path else 2
+        self.dirty = self.dirty and not self.path
+        return bool(self.path)
+
+    def SetSaveFlag(self):
+        self.dirty = True
+
     def SaveAs3(self, path, version, options):
         from pathlib import Path
+        if path.lower().endswith(".png"):                       # blank while the view is not drawn
+            from PIL import Image
+            drawn = self.ActiveView.EnableGraphicsUpdate and self.shape is not None
+            (Image.linear_gradient("L") if drawn else Image.new("L", (256, 256), 255)).convert("RGB").save(path)
+            return 0
         dims = [(f.Name, d.Name, d.SystemValue) for f in self.tree for d in (f.sketch.dims if f.sketch else f.dims)]
         Path(path).write_bytes(repr((dims, [(f.Name, f.suppressed) for f in self.tree], self.equations.items)).encode())
         if not options & 2:
@@ -971,7 +1026,7 @@ class Part(Com):
 
 class Sheet(Com):
     def __init__(self, name, width, height):
-        self.name, self.properties, self.table = name, [12, 12, 1.0, 1.0, True, width, height, True], None
+        self.name, self.properties, self.tables = name, [12, 13, 1.0, 1.0, True, width, height, True], []
 
     def GetName(self):
         return self.name
@@ -986,7 +1041,15 @@ class Sheet(Com):
 
 class View(Com):
     def __init__(self, drawing, name, at=None):
-        self.drawing, self.name, self.dims, self.Position = drawing, name, [], at
+        self.drawing, self.name, self.shown, self.Position, self.mode = drawing, name, [], at or (0.1, 0.1), 2
+
+    @property
+    def Position(self):
+        return self.at
+
+    @Position.setter
+    def Position(self, spot):
+        self.at = tuple(_plain(spot))                           # written as a variant array, read as a tuple
 
     def GetName2(self):
         return f"도면뷰{self.drawing.views.index(self)}"
@@ -996,31 +1059,61 @@ class View(Com):
         return self.drawing.views[i] if i < len(self.drawing.views) else None
 
     def GetFirstDisplayDimension5(self):
-        return Shown(self, 0) if self.dims else None
+        return self.shown[0] if self.shown else None
+
+    def SetDisplayMode3(self, use_parent, mode, facetted, edges):
+        self.mode = mode
+        return True
 
 
 class Shown(Com):
-    """A model dimension on a drawing view."""
+    """A model dimension on a drawing view, and its annotation. Its texts belong to the model."""
 
-    def __init__(self, view, index):
-        self.view, self.index = view, index
+    def __init__(self, view, dim):
+        self.view, self.dim, self.precision = view, dim, None
+
+    @property
+    def texts(self):
+        return self.dim.texts
+
+    def GetText(self, part):
+        return self.texts.get(part, "")
 
     def GetDimension2(self, index):
-        return self.view.dims[self.index]
+        return self.dim
+
+    def GetAnnotation(self):
+        return self
+
+    def Select3(self, append, data):
+        return False                                            # what SolidWorks 2025 answers through late binding
+
+    def Select2(self, append, mark):
+        drawing = self.view.drawing
+        drawing.selection = (drawing.selection if append else []) + [self]
+        return True
 
     def SetText(self, part, text):
-        self.view.dims[self.index].texts[part] = text
+        self.texts[part] = text
+
+    def SetPrecision3(self, *places):
+        self.precision = places
+        return 0
 
     def GetNext5(self):
-        return Shown(self.view, self.index + 1) if self.index + 1 < len(self.view.dims) else None
+        i = self.view.shown.index(self) + 1
+        return self.view.shown[i] if i < len(self.view.shown) else None
 
 
 class Table(Com):
     def __init__(self, rows, columns):
-        self.cells, self.widths = [[""] * columns for _ in range(rows)], {}
+        self.cells, self.widths, self.heights = [[""] * columns for _ in range(rows)], {}, {}
 
     def SetColumnWidth(self, column, width, option):
         self.widths[column] = width
+
+    def SetRowHeight(self, row, height, option):
+        self.heights[row] = height
 
     def Put_Text(self, row, column, text):
         self.cells[row][column] = text
@@ -1037,12 +1130,33 @@ class Note(Com):
 class Drawing(Com):
     def __init__(self, app, title, width, height):
         self.app, self.title, self.path, self.dirty = app, title, "", True
-        self.sheets, self.active, self.notes, self.picked = [Sheet("시트1", width, height)], 0, [], None
-        self.views, self.Extension = [View(self, "시트1")], self
+        self.sheets, self.active, self.notes, self.picked, self.selection = [Sheet("시트1", width, height)], 0, [], None, []
+        self.views, self.Extension, self.fonts, self.arranged = [View(self, "시트1")], self, {}, []
 
     def SelectByID2(self, name, kind, x, y, z, append, mark, callout, option):
         self.picked = next((v for v in self.views if kind == "DRAWINGVIEW" and v.GetName2() == name), None)
         return self.picked is not None
+
+    def GetUserPreferenceTextFormat(self, index, option):
+        return self.fonts.get(index) or types.SimpleNamespace(TypeFaceName="Century Gothic", CharHeight=0.0035)
+
+    def SetUserPreferenceTextFormat(self, index, option, value):
+        self.fonts[index] = value
+        return True
+
+    def DeleteSelection2(self, option):
+        for item in self.selection:
+            item.view.shown.remove(item)
+        self.selection = []
+        return True
+
+    def AlignDimensions(self, kind, value):
+        assert len({item.view.name for item in self.selection}) == 1, "select the dimensions of one view"
+        self.arranged.append(self.selection[0].view.name)
+        return True
+
+    def ActivateView(self, name):
+        return any(v.GetName2() == name for v in self.views)
 
     def CreateUnfoldedViewAt3(self, x, y, z, not_aligned):
         assert self.picked is not None, "select the view to project from"
@@ -1077,6 +1191,7 @@ class Drawing(Com):
         self.model = self._model(path)
         if self.model is None:
             return False
+        self._scale_for_first_view()
         self.views += [View(self, n) for n in ("정면도", "평면도", "우측면도")]
         return True
 
@@ -1084,14 +1199,25 @@ class Drawing(Com):
         self.model = self._model(path)
         if name not in self.model.GetModelViewNames():
             return None
+        self._scale_for_first_view()
         self.views.append(View(self, name, (x, y)))
         return self.views[-1]
 
-    def ClearSelection2(self, everything):
-        self.picked = None
+    def _scale_for_first_view(self):
+        """Option "automatically scale new drawing views": the first view changes the scale of the sheet."""
+        if len(self.views) == 1 and self.app.toggles.get(86):
+            self.sheets[0].properties[2:4] = [4.0, 1.0]
 
-    def InsertModelAnnotations3(self, option, types, all_views, duplicates, hidden, placement):
-        self.views[1].dims = [d for f in self.model.tree for d in (f.sketch.dims if f.sketch else f.dims)]
+    def ClearSelection2(self, everything):
+        self.picked, self.selection = None, []
+
+    def InsertModelAnnotations3(self, option, types, all_views, once, hidden, placement):
+        """Into the selected view: sketch dimensions in the first one, those of features in the next."""
+        assert self.picked is not None and not all_views and once
+        there = {id(s.dim) for v in self.views for s in v.shown}
+        flat = not there
+        self.picked.shown += [Shown(self.picked, d) for f in self.model.tree for d in (f.sketch.dims if f.sketch else f.dims)
+                              if id(d) not in there and bool(f.sketch) == flat]
 
     def InsertNote(self, text):
         self.notes.append(text)
@@ -1107,25 +1233,44 @@ class Drawing(Com):
         return True
 
     def InsertTableAnnotation2(self, anchored, x, y, anchor, template, rows, columns):
-        self.sheets[self.active].table = Table(rows, columns)
-        return self.sheets[self.active].table
+        self.sheets[self.active].tables.append(Table(rows, columns))
+        return self.sheets[self.active].tables[-1]
 
     def EditRebuild3(self):
         return True
 
     def SaveAs3(self, path, version, options):
+        """The PDF export of SolidWorks 2025 answers 1 on Korean text in its default font: a file without model edges."""
         from pathlib import Path
+        texts = self.notes + [c for s in self.sheets for t in s.tables for row in t.cells for c in row]
+        korean = any(ord(c) > 0x1100 for text in texts for c in text)
+        bad = path.lower().endswith(".pdf") and korean and any(self.GetUserPreferenceTextFormat(i, 0).TypeFaceName != "굴림" for i in (0, 7))
         Path(path).write_text(self.title, encoding="utf-8")
         if not options & 2:
             self.path, self.dirty = path, False
-        return 0
+        return int(bad)
 
 
 class App(Com):
     """The SldWorks.Application object."""
 
     def __init__(self, template):
-        self.template, self.documents, self.toggles, self.ActiveDoc = str(template), [], {10: True}, None
+        self.template, self.documents, self.toggles, self.ActiveDoc = str(template), [], {10: True, 86: True}, None
+        self.commands, self.numbers, self.closed = 0, {38: 0.5}, {}
+
+    @property
+    def CommandInProgress(self):
+        return self.commands > 0
+
+    @CommandInProgress.setter
+    def CommandInProgress(self, on):
+        """SolidWorks counts: every True needs its own False."""
+        self.commands = max(0, self.commands + (1 if on else -1))
+
+    StartupProcessCompleted = True
+
+    def GetCurrentLicenseType(self):
+        return 7                                                # swLicenseType_Full_Premium
 
     def RevisionNumber(self):
         return "33.1.0"
@@ -1142,6 +1287,13 @@ class App(Com):
 
     def SetUserPreferenceToggle(self, key, state):
         self.toggles[key] = state
+
+    def GetUserPreferenceDoubleValue(self, key):
+        return self.numbers[key]
+
+    def SetUserPreferenceDoubleValue(self, key, value):
+        self.numbers[key] = value
+        return True
 
     def NewDocument(self, template, paper, width, height):
         if template.endswith(".drwdot"):
@@ -1160,8 +1312,19 @@ class App(Com):
         return self.ActiveDoc
 
     def CloseDoc(self, title):
+        for doc in self.documents:
+            if doc.GetTitle() == title and doc.path:
+                self.closed[doc.path] = doc
+                for dim in [d for f in doc.tree for d in (f.sketch.dims if f.sketch else f.dims)] if isinstance(doc, Part) and doc.dirty else ():
+                    dim.Tolerance, dim.texts = Tolerance(doc), {}               # never saved, so never there again
+                doc.dirty = False
         self.documents = [d for d in self.documents if d.GetTitle() != title]
         self.ActiveDoc = self.documents[-1] if self.documents else None
+
+    def OpenDoc6(self, path, kind, options, configuration, errors, warnings):
+        self.ActiveDoc = self.closed.pop(path)
+        self.documents.append(self.ActiveDoc)
+        return self.ActiveDoc
 
     def GetMathUtility(self):
         class Utility(Com):

@@ -1,8 +1,9 @@
 """Thin wrappers around the SolidWorks feature calls with long argument lists.
 
 One place holds every argument list, so the MCP tools, the pre-design builder and scripts cannot drift
-apart. Lengths are metres, angles radians. Each function works on the current selection or on the given
-objects, and returns the feature or None; the caller checks the geometry.
+apart. Lengths are mm and angles degrees, as in Sketch and in the pre-design spec; the API itself works in
+metres and radians. Each function works on the current selection or on the given objects, and returns the
+feature or None; the caller checks the geometry.
 """
 from __future__ import annotations
 
@@ -15,6 +16,13 @@ FILLET_OPTIONS = 195                                          # propagate + unif
 PLANE_DISTANCE, PLANE_FLIP = 8, 256                           # swRefPlaneReferenceConstraints_e
 
 
+def _m(length, least=0.1):
+    """mm to metres. A length that only makes sense in metres is refused: 10 * mm would be a hundredth of a millimetre."""
+    if 0 < abs(length) < least:
+        raise ValueError(f"{length:g} mm: lengths are mm here, write 10 and not 10 * mm")
+    return length / 1000.0
+
+
 def last(doc, name=None):
     feat = call(doc, "FeatureByPositionReverse", 0)
     if feat is not None and name:
@@ -24,38 +32,38 @@ def last(doc, name=None):
 
 def extrude(doc, depth, reverse=False, end=BLIND, merge=True):
     """Boss from the selected sketch (FeatureExtrusion3, 23 arguments)."""
-    return call(doc.FeatureManager, "FeatureExtrusion3", True, False, bool(reverse), end, 0, depth, 0.0,
+    return call(doc.FeatureManager, "FeatureExtrusion3", True, False, bool(reverse), end, 0, _m(depth), 0.0,
                 False, False, False, False, 0.0, 0.0, False, False, False, False, bool(merge), True, True, 0, 0.0, False)
 
 
 def cut(doc, depth, reverse=False, end=BLIND):
     """Cut from the selected sketch (FeatureCut4, 27 arguments). reverse flips the direction, never the side to cut."""
-    return call(doc.FeatureManager, "FeatureCut4", True, False, bool(reverse), end, 0, depth or 0.01, 0.01,
+    return call(doc.FeatureManager, "FeatureCut4", True, False, bool(reverse), end, 0, _m(depth) or 0.01, 0.01,
                 False, False, False, False, 0.0, 0.0, False, False, False, False,
                 False, True, True, False, False, False, 0, 0.0, False, False)
 
 
-def revolve(doc, angle=2 * math.pi, is_cut=False, reverse=False):
+def revolve(doc, angle=360.0, is_cut=False, reverse=False):
     """Revolve the selected profile sketch about its centreline (FeatureRevolve2, 20 arguments)."""
     return call(doc.FeatureManager, "FeatureRevolve2", True, True, False, bool(is_cut), bool(reverse), False, 0, 0,
-                angle, 0.0, False, False, 0.0, 0.0, 0, 0.0, 0.0, True, True, True)
+                math.radians(angle), 0.0, False, False, 0.0, 0.0, 0, 0.0, 0.0, True, True, True)
 
 
 def fillet(doc, radius):
     """Constant-radius fillet on the selected edges (FeatureFillet3, 14 arguments; the arrays are empty)."""
-    return call(doc.FeatureManager, "FeatureFillet3", FILLET_OPTIONS, radius, radius, 0.0, 0, 0, 0,
-                0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    r = _m(radius, 0.05)
+    return call(doc.FeatureManager, "FeatureFillet3", FILLET_OPTIONS, r, r, 0.0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 
 
-def chamfer(doc, distance, angle=math.pi / 4):
+def chamfer(doc, distance, angle=45.0):
     """Distance-angle chamfer on the selected edges (InsertFeatureChamfer, 8 arguments; 4 = tangent propagation)."""
-    return call(doc.FeatureManager, "InsertFeatureChamfer", 4, 1, distance, angle, 0.0, 0.0, 0.0, 0.0)
+    return call(doc.FeatureManager, "InsertFeatureChamfer", 4, 1, _m(distance, 0.05), math.radians(angle), 0.0, 0.0, 0.0, 0.0)
 
 
 def shell(doc, thickness, outward=False):
     """Shell with the selected faces open; the call itself returns nothing."""
     before = last(doc)
-    call(doc, "InsertFeatureShell", thickness, bool(outward))
+    call(doc, "InsertFeatureShell", _m(thickness), bool(outward))
     after = last(doc)
     return None if after is None or (before is not None and after.Name == before.Name) else after
 
@@ -65,10 +73,10 @@ def offset_plane(doc, base, distance, name):
     call(doc, "ClearSelection2", True)
     if not select(doc, default_plane_name(doc, base), "PLANE"):
         raise RuntimeError(f"cannot select the {base} plane")
-    feat = call(doc.FeatureManager, "InsertRefPlane", PLANE_DISTANCE + (PLANE_FLIP if distance < 0 else 0), abs(distance), 0, 0.0, 0, 0.0)
+    feat = call(doc.FeatureManager, "InsertRefPlane", PLANE_DISTANCE + (PLANE_FLIP if distance < 0 else 0), _m(abs(distance)), 0, 0.0, 0, 0.0)
     feat = last(doc) if feat is None or not hasattr(feat, "Name") else feat
     if feat is None or val(feat, "GetTypeName2") != "RefPlane":
-        raise RuntimeError(f"cannot create a plane {distance * 1000:g} mm from the {base} plane")
+        raise RuntimeError(f"cannot create a plane {distance:g} mm from the {base} plane")
     feat.Name = name
     return feat
 
@@ -104,7 +112,7 @@ def circular_pattern(doc, about, feats, count):
 def linear_pattern(doc, along, feats, count, spacing, reverse=False):
     """One direction (FeatureLinearPattern5, 22 arguments)."""
     _marked(doc, along, 1, feats, 4)
-    return call(doc.FeatureManager, "FeatureLinearPattern5", int(count), spacing, 1, spacing, bool(reverse), False, "NULL", "NULL",
+    return call(doc.FeatureManager, "FeatureLinearPattern5", int(count), _m(spacing), 1, _m(spacing), bool(reverse), False, "NULL", "NULL",
                 False, False, False, False, False, False, False, False, False, False, 0.0, 0.0, False, False)
 
 

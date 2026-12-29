@@ -11,6 +11,7 @@ material once to confirm the hand.
 """
 from __future__ import annotations
 
+import functools
 import math
 import time
 from typing import Dict, List, Optional
@@ -41,6 +42,27 @@ def keyway_for_bore(d: float) -> Optional[Dict]:
 # ----------------------------------------------------------------------------------------
 def new_part(sw):
     return com.new_document(sw, "part")
+
+
+_still = []
+
+
+def _still_part(sw):
+    doc = new_part(sw)
+    _still.append(com.still(doc).__enter__())
+    return doc
+
+
+def _redrawn_at_the_end(builder):
+    """The new part of a builder is not redrawn after every feature, only when the builder is done or fails."""
+    @functools.wraps(builder)
+    def run(*args, **kwargs):
+        try:
+            return builder(*args, **kwargs)
+        finally:
+            while _still:
+                _still.pop().__exit__()
+    return run
 
 
 def _plane(doc, which):
@@ -273,6 +295,7 @@ def _report(doc, t0, expected_volume, extra) -> Dict:
 # ----------------------------------------------------------------------------------------
 # cylindrical gears
 # ----------------------------------------------------------------------------------------
+@_redrawn_at_the_end
 def build_cylindrical_gear(sw, gear: geo.Gear, face_width: float, bore: float = 0.0,
                            rim_diameter: Optional[float] = None, herringbone: bool = False,
                            keyway: bool = False, doc=None) -> Dict:
@@ -286,7 +309,7 @@ def build_cylindrical_gear(sw, gear: geo.Gear, face_width: float, bore: float = 
     t0 = time.time()
     if face_width <= 0:
         raise ValueError("face_width must be > 0")
-    doc = doc or new_part(sw)
+    doc = doc or _still_part(sw)
     front = _plane(doc, "front")
     b = float(face_width)
     w = b / 2 if herringbone else b
@@ -405,6 +428,7 @@ def _mirror_about_end_face(doc, gear: geo.Gear, bore: float, w: float):
 # ----------------------------------------------------------------------------------------
 # racks
 # ----------------------------------------------------------------------------------------
+@_redrawn_at_the_end
 def build_rack(sw, module: float, pitches: int, face_width: float, pressure_angle: float = 20.0,
                helix_angle: float = 0.0, hand: str = "right", backlash: float = 0.0,
                height: Optional[float] = None, profile: str = "A", doc=None) -> Dict:
@@ -412,7 +436,7 @@ def build_rack(sw, module: float, pitches: int, face_width: float, pressure_angl
     space centre. Helical racks are swept along a slanted line and trimmed square.
     A rack meshes with a pinion of the opposite hand."""
     t0 = time.time()
-    doc = doc or new_part(sw)
+    doc = doc or _still_part(sw)
     front = _plane(doc, "front")
     b = float(face_width)
     beta = math.radians(abs(helix_angle))
@@ -514,12 +538,13 @@ def mesh_check(sw, doc1, doc2, z1: int, z2: int, centre_distance: float, phase1_
 # ----------------------------------------------------------------------------------------
 # bevel gears
 # ----------------------------------------------------------------------------------------
+@_redrawn_at_the_end
 def build_bevel_gear(sw, gear: "bev.BevelGear", bore: float = 0.0, keyway: bool = False, doc=None) -> Dict:
     """Straight or spiral bevel gear: revolved blank (apex at the origin, axis +Z) -> one
     tooth space as a loft cut through Tredgold sections with 4 guide curves -> circular
     pattern -> bore (and DIN 6885 keyway)."""
     t0 = time.time()
-    doc = doc or new_part(sw)
+    doc = doc or _still_part(sw)
     notes: List[str] = []
     prof = gear.blank_profile(bore)
     top = _plane(doc, "top")
@@ -638,13 +663,14 @@ def worm_axial_space(module: float, starts: int, q: float, pressure_angle: float
             "axial_pitch": math.pi * m, "polygon": poly, "moment_inside": moment(rf, ra)}
 
 
+@_redrawn_at_the_end
 def build_worm(sw, module: float, starts: int = 1, length: Optional[float] = None,
                diameter_quotient: float = 10.0, pressure_angle: float = 20.0, hand: str = "right",
                backlash: float = 0.0, bore: float = 0.0, doc=None) -> Dict:
     """Cylindrical ZA worm, axis +Z from z = 0 to the length: the axial thread space is swept
     along a helix (3D spline through the exact helix) and patterned for multi-start worms."""
     t0 = time.time()
-    doc = doc or new_part(sw)
+    doc = doc or _still_part(sw)
     ws = worm_axial_space(module, starts, diameter_quotient, pressure_angle, backlash)
     L = float(length) if length else round(geo.worm_set(module, starts, 40, diameter_quotient)["worm"]["length_min"], 1)
     lead, r1 = ws["lead"], ws["r1"]

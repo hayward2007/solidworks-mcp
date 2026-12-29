@@ -1,6 +1,6 @@
 """Run the version 5 features on SolidWorks itself and print what works:
 
-    python -m solidworks_mcp.native_check [--keep] [--only build,revision,drawing,constants]
+    python -m solidworks_mcp.native_check [--keep] [--only constants,tools,build,revision,drawing]
 
 Works only in new documents and a temporary folder, and closes only the documents it created. Other server
 processes wait meanwhile. Unit tests cannot replace this run: they use a stand-in for SolidWorks.
@@ -24,6 +24,7 @@ from .predesign.samples import EXAMPLE, PARTS
 from .revision import service as revisions
 from .runtime import Lease
 from .state import state_dir
+from .verification import render_views
 
 # Numbers written into the code, by their name in the installed type library.
 CONSTANTS = {
@@ -58,6 +59,60 @@ def constants(sw, checks):
     checks.add("constants", "type library", len(known) > 1000, f"{len(known)} names")
     wrong = {n: (v, known.get(n)) for n, v in CONSTANTS.items() if known.get(n) != v}
     checks.add("constants", f"{len(CONSTANTS)} numbers in the code", not wrong, wrong)
+
+
+SMALL = ((20.0, 20.0, 3.0), (27.0, 20.3, 2.0), (33.5, 20.0, 2.0), (45.0, 11.0, 1.5))        # x, y, radius in mm
+
+
+def tools(sw, automation, checks, close, folder):
+    """What every script and tool relies on: positions, pictures, saving, time per call."""
+    doc = com.new_document(sw, "part")
+    close.append(val(doc, "GetTitle"))
+
+    def in_place():
+        """Small circles while a 2 m plate fills the view; the plain API call snaps them by millimetres there."""
+        with constraints.Sketch(sw, doc, "front", "plate sketch") as s:
+            s.rectangle((0, 0), (2000, 1000))
+        call(s.feature, "Select2", False, 0)
+        native.extrude(doc, 10)
+        call(doc, "ShowNamedView2", "", 1)
+        val(doc, "ViewZoomtofit2")
+        com.select(doc, com.default_plane_name(doc, "front"), "PLANE")
+        call(doc.SketchManager, "InsertSketch", True)
+        for x, y, r in SMALL:
+            doc.SketchManager.CreateCircleByRadius(x / 1000, y / 1000, 0.0, r / 1000)
+        points = [(p.X * 1000, p.Y * 1000) for p in val(val(doc.SketchManager, "ActiveSketch"), "GetSketchPoints2") or ()]
+        call(doc.SketchManager, "InsertSketch", True)
+        return sorted((round(x, 6), round(y, 6)) for x, y in points) == sorted((x, y) for x, y, _ in SMALL), points
+
+    def picture():
+        """Also inside a script, where the view is not redrawn after every feature."""
+        with com.still(doc):
+            png = render_views(doc, ("iso",), 128, app=sw).get("image_png")
+        import io
+        from PIL import Image
+        shades = len(set(Image.open(io.BytesIO(png)).convert("L").tobytes()))
+        return shades > 20, f"{shades} shades"
+
+    def saved():
+        path = folder / "saved.SLDPRT"
+        first = automation.save_document(str(path))
+        close[close.index(title)] = val(doc, "GetTitle")
+        val(doc, "SetSaveFlag")
+        again = automation.save_document()
+        return first["success"] and again["success"] and path.is_file() and not val(doc, "GetSaveFlag"), (first["message"], again["message"])
+
+    def quick():
+        started = time.perf_counter()
+        for _ in range(100):
+            val(doc, "GetTitle")
+        each = (time.perf_counter() - started) * 10
+        return each < 3.0 and bool(sw.CommandInProgress), f"{each:.2f} ms per call"
+    title = close[-1]
+    checks.run("tools", "small circles land in place on a 2 m plate", in_place)
+    checks.run("tools", "picture from a script", picture)
+    checks.run("tools", "save to a file, then in place", saved)
+    checks.run("tools", "calls do not wait for idle work", quick)
 
 
 def _build(sw, part):
@@ -142,18 +197,30 @@ def versions_and_drawing(sw, checks, close, folder, wanted):
 
         def make():
             call(sw, "ActivateDoc3", val(doc, "GetTitle"), False, 2, com.byref_int())
+            com.save_in_place(doc)                                                     # as a user would before drawing
             made = _draw(sw, doc, plan, str(folder / "plate.SLDDRW"), close)
             views = [val(v, "GetName2") for v in drawing._views(val(sw, "ActiveDoc"))]
             if len(views) != 4:
                 return False, f"views: {views}"
-            return not made["problems"] and Path(made["pdf"] or "").is_file(), made
-        checks.run("drawing", "views, tolerances, reason table, PDF", make)
+            return not made["problems"] and made["model_saved"] and Path(made["pdf"] or "").is_file(), made
+        made = checks.run("drawing", "views, tolerances, reason table, PDF", make)
+
+        def again():
+            """The tolerances live in the part, so both files are needed on disk."""
+            drawn = val(sw, "ActiveDoc")
+            for title in (val(drawn, "GetTitle"), val(doc, "GetTitle")):
+                call(sw, "CloseDoc", title)
+            call(sw, "OpenDoc6", str(folder / "plate.SLDDRW"), 3, 1, "", com.byref_int(), com.byref_int())
+            numbers = {call(display, "GetText", drawing.BELOW) for _, display, _ in drawing._displayed(val(sw, "ActiveDoc"))}
+            return {"T1", "T2"} <= numbers, sorted(numbers)
+        if made:                                                                       # only then the active document is ours to close
+            checks.run("drawing", "tolerances are there after closing and opening", again)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--keep", action="store_true", help="leave the documents and the folder for a look")
-    parser.add_argument("--only", default="constants,build,revision,drawing")
+    parser.add_argument("--only", default="constants,tools,build,revision,drawing")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -173,12 +240,15 @@ def main(argv=None):
     before = val(sw, "ActiveDoc")
     before = val(before, "GetTitle") if before is not None else None
     try:
-        if "constants" in wanted:
-            checks.run("constants", "read", lambda: (constants(sw, checks) is None, ""))
-        if "build" in wanted:
-            builds(sw, checks, close)
-        if wanted & {"revision", "drawing"}:
-            versions_and_drawing(sw, checks, close, folder, wanted)
+        with com.uninterrupted(sw):
+            if "constants" in wanted:
+                checks.run("constants", "read", lambda: (constants(sw, checks) is None, ""))
+            if "tools" in wanted:
+                tools(sw, automation, checks, close, folder)
+            if "build" in wanted:
+                builds(sw, checks, close)
+            if wanted & {"revision", "drawing"}:
+                versions_and_drawing(sw, checks, close, folder, wanted)
     finally:
         if not args.keep:
             for title in reversed(close):

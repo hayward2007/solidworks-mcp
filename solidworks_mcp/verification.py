@@ -16,7 +16,7 @@ import re
 import tempfile
 from collections import Counter
 
-from .com import byref_bool, call, features, val
+from .com import byref_bool, call, features, pictures, val
 from .precision import FEATURE_ERROR_LIMIT, LENGTH_DECIMALS, MASS_DECIMALS
 
 DOC_TYPES = {1: "part", 2: "assembly", 3: "drawing"}
@@ -249,19 +249,20 @@ def render_views(doc, views=("iso", "front", "top", "right"), size=384, hide_ref
                 pass
     saved, failed = [], []
     try:
-        for name in views:
-            view_id = VIEW_IDS.get(str(name).lower())
-            if view_id is None:
-                failed.append(f"{name}: unknown view")
-                continue
-            call(doc, "ShowNamedView2", "", view_id)
-            val(doc, "ViewZoomtofit2")
-            path = os.path.join(RENDER_DIR, f"{stem}_{name}.png")
-            error = call(doc, "SaveAs3", path, 0, 3)          # silent + copy
-            if error == 0 and os.path.exists(path):
-                saved.append((name, path))
-            else:
-                failed.append(f"{name}: save error {error}")
+        with pictures(app, view):
+            for name in views:
+                view_id = VIEW_IDS.get(str(name).lower())
+                if view_id is None:
+                    failed.append(f"{name}: unknown view")
+                    continue
+                call(doc, "ShowNamedView2", "", view_id)
+                val(doc, "ViewZoomtofit2")
+                path = os.path.join(RENDER_DIR, f"{stem}_{name}.png")
+                error = call(doc, "SaveAs3", path, 0, 3)      # silent + copy
+                if error == 0 and os.path.exists(path):
+                    saved.append((name, path))
+                else:
+                    failed.append(f"{name}: save error {error}")
     finally:
         for toggle, state in toggles.items():
             try:
@@ -303,8 +304,10 @@ def export_model(doc, fmt="step", path=None):
         base = os.path.splitext(source)[0] if source else os.path.join(
             tempfile.gettempdir(), "solidworks_mcp", re.sub(r"[^\w.-]+", "_", val(doc, "GetTitle")))
         path = base + suffix
-    elif not os.path.splitext(path)[1]:
-        path += suffix
+    else:
+        base, given = os.path.splitext(path)
+        if not given or (given.lower() != suffix and EXPORT_FORMATS.get(given.lower().lstrip(".")) == suffix):
+            path = base + suffix                                  # .iges: SolidWorks only takes .igs
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     error = call(doc, "SaveAs3", path, 0, 3)                      # silent + copy
     ok = error == 0 and os.path.exists(path)

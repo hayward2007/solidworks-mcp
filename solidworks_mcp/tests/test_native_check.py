@@ -25,9 +25,10 @@ class NativeCheckTests(unittest.TestCase):
         self.app = app = fake.App(folder / "t.prtdot")
         self.user = app.NewDocument(str(folder / "t.prtdot"), 0, 0, 0)
 
-        class Automation:
+        class Automation(automation.SolidWorksAutomation):
             def __init__(self):
-                self.app = app
+                super().__init__()
+                self._sw_app, self._connected = app, True
 
             def connect(self):
                 return {"success": True, "message": ""}
@@ -37,8 +38,8 @@ class NativeCheckTests(unittest.TestCase):
         self.report = folder / "state" / "native_check" / "last.json"
 
     def test_runs_every_step_and_leaves_only_the_users_document(self):
-        self.assertEqual(native_check.main(["--only", "revision,drawing"]), 0)
-        self.assertEqual(len(json.loads(self.report.read_text(encoding="utf-8"))), 8)
+        self.assertEqual(native_check.main(["--only", "tools,revision,drawing"]), 0)
+        self.assertEqual(len(json.loads(self.report.read_text(encoding="utf-8"))), 13)
         self.assertEqual(self.app.documents, [self.user])
         self.assertIs(self.app.ActiveDoc, self.user)
 

@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import itertools
 import json
 import os
@@ -135,7 +136,10 @@ def _message(success, text, data=None):
 
 
 class Runtime:
-    def __init__(self, lease=None, wait=WAIT):
+    """around() gives a context manager that every native call runs in."""
+
+    def __init__(self, lease=None, wait=WAIT, around=contextlib.nullcontext):
+        self.around = around
         self.pool = ThreadPoolExecutor(1, "solidworks", initializer=_init_com)
         self.lease, self.wait, self.jobs, self.current, self._numbers = lease or Lease(), wait, OrderedDict(), None, itertools.count(1)
 
@@ -147,7 +151,8 @@ class Runtime:
                                    f"끝난 뒤 다시 부르세요 ({self.lease.IDLE:.0f}초 동안 쓰지 않으면 자동으로 넘어와요).")
         self.current, job.running = job, time.monotonic()
         try:
-            return work()
+            with self.around():
+                return work()
         except Exception as exc:
             return {"success": False, "message": f"{job.label} error: {type(exc).__name__}: {exc}", "error_code": 999,
                     "error_name": "swUnknownError", "data": {"traceback": traceback.format_exc()[-1200:]}}

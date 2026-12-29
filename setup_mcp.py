@@ -109,9 +109,11 @@ def create_venv() -> Path:
 
 
 def install_requirements(python: Path) -> None:
-    print("    (the first run downloads about 60 MB and can take a few minutes)")
-    subprocess.check_call([str(python), "-m", "pip", "install", "--quiet",
-                           "--disable-pip-version-check", "-r", str(REQUIREMENTS)])
+    print("    (the first run downloads about 110 MB and can take a few minutes)")
+    pip = [str(python), "-m", "pip", "install", "--quiet", "--disable-pip-version-check"]
+    subprocess.check_call(pip + ["-r", str(REQUIREMENTS)])
+    if subprocess.run([str(python), "-c", "import OCP"], capture_output=True).returncode:
+        subprocess.check_call(pip + [KERNEL])                  # kernel of the pre-design, unless cadquery already brought one
     print("    done")
 
 

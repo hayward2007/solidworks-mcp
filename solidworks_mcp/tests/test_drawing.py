@@ -143,17 +143,73 @@ class NativeDrawingTests(unittest.TestCase):
         self.assertEqual(out["problems"], [])
         self.assertTrue(Path(out["drawing"]).is_file() and Path(out["pdf"]).is_file())
         seat, pitch = self.part.Parameter("d@seat sketch"), self.part.Parameter("pitch_x@bolts sketch")
-        self.assertEqual((seat.Tolerance.Type, seat.Tolerance.fit, seat.texts), (8, "H7", {4: "T1"}))
-        self.assertEqual((pitch.Tolerance.Type, round(pitch.Tolerance.high, 6), pitch.texts), (4, 0.0001, {4: "T2"}))
+        self.assertEqual((seat.Tolerance.Type, seat.Tolerance.fit), (8, "H7"))
+        self.assertEqual((pitch.Tolerance.Type, round(pitch.Tolerance.high, 6)), (4, 0.0001))
         sheet = self.sw.ActiveDoc
+        shown = {f"{s.dim.Name}@{s.dim.owner.feature.Name}": s for v in sheet.views for s in v.shown}
+        self.assertEqual(shown["d@seat sketch"].texts, {4: "T1"})
+        self.assertEqual(shown["d@seat sketch"].precision, (0, 0, 3, 3))             # 22 +0.021/0
+        self.assertEqual(shown["pitch_x@bolts sketch"].texts, {4: "T2"})
+        self.assertEqual((shown["d@bolts sketch"].texts, shown["d@bolts sketch"].precision), ({1: "4× <MOD-DIAM>", 2: " 관통"}, (1, 1, 0, 0)))
+        self.assertEqual(shown["c@breaks"].texts, {1: "C"})
+        self.assertFalse([n for n in shown if n.startswith("offset@") or n in self.plan["left_out"]])
+        self.assertTrue(shown["depth@seat"])                                         # hole depths stay
+        self.assertEqual(len(shown), sum(len(v.shown) for v in sheet.views))         # each in one view only
+        self.assertEqual(sheet.arranged, ["정면도", "평면도"])
         self.assertEqual([s.name for s in sheet.sheets], ["시트1", "공차 근거표"])
         self.assertFalse(sheet.sheets[0].properties[4])                              # third angle
-        self.assertEqual(sheet.sheets[1].table.cells, tol.reason_table(self.plan))
+        self.assertEqual((sheet.sheets[0].properties[2:4], out["scale"]), ([1.0, 1.0], "1:1"))
+        self.assertTrue(self.sw.toggles[86])                                         # the user's option is back
+        self.assertEqual(sheet.sheets[1].tables[0].cells, tol.reason_table(self.plan))
+        self.assertEqual([row[1] for row in sheet.sheets[0].tables[0].cells][:2], ["plate", "1:1 (A3)"])
+        self.assertIn("6061 합금", sheet.sheets[0].tables[0].cells[0])
         self.assertIn("T3  평면도 0.05  (바닥면)", sheet.notes[0])
         self.assertEqual(sheet.active, 0)
         self.assertEqual([v.name for v in sheet.views[1:]], ["정면도", "평면도", "우측면도", "*등각투상"])
         with self.assertRaisesRegex(drawing.DrawingError, "already exists"):
             drawing.create(self.sw, self.part, self.plan)
+
+    def test_the_part_is_saved_with_its_tolerances_unless_it_had_other_changes(self):
+        """They belong to the part: closed without saving it, they are gone from the drawing."""
+        path = str(self.folder / "plate.SLDPRT")
+        for other_changes in (False, True):
+            self.part.SaveAs3(path, 0, 1)
+            self.part.dirty = other_changes
+            out = drawing.create(self.sw, self.part, self.plan, str(self.folder / f"{other_changes}.SLDDRW"))
+            self.assertEqual((out["model_saved"], self.part.GetSaveFlag()), (not other_changes, other_changes))
+            self.sw.CloseDoc("plate" if self.part.GetTitle() == "plate" else self.part.GetTitle())
+            self.assertEqual(self.part.Parameter("d@seat sketch").Tolerance.fit, None if other_changes else "H7")
+            self.sw.OpenDoc6(path, 1, 1, "", None, None)
+
+    def test_without_tolerances_there_is_one_sheet(self):
+        self.part.SaveAs3(str(self.folder / "plate.SLDPRT"), 0, 1)
+        drawing.create(self.sw, self.part, drawing.make_plan([], design=self.design))
+        self.assertEqual([s.name for s in self.sw.ActiveDoc.sheets], ["시트1"])
+        self.assertNotIn("2쪽", self.sw.ActiveDoc.notes[0])
+
+    def test_a_failed_pdf_is_reported_and_removed(self):
+        """SolidWorks writes the file but answers 1 when it has no letters for the text; the views are then blank."""
+        self.part.SaveAs3(str(self.folder / "plate.SLDPRT"), 0, 1)
+        with patch.object(drawing, "FONT", "맑은 고딕"):
+            out = drawing.create(self.sw, self.part, self.plan)
+        self.assertIsNone(out["pdf"])
+        self.assertIn("PDF로 내보내지 못함", out["problems"][0])
+        self.assertFalse((self.folder / "plate.pdf").exists())
+
+    def test_views_keep_room_for_dimensions_and_stay_on_the_sheet(self):
+        for paper, (_, width, height) in drawing.PAPERS.items():
+            for box in ((100, 15, 50), (60, 40, 30), (300, 20, 300), (8, 300, 8), (2000, 10, 1000)):
+                up, down = drawing.pick_scale(box, paper)
+                x, y, z = (v * up / down / 1000 for v in box)
+                front, top, right = drawing.view_spots(x, y, z, width, height)
+                self.assertGreaterEqual(round((top[1] - z / 2) - (front[1] + y / 2), 6), 0.035)
+                self.assertGreaterEqual(round((right[0] - z / 2) - (front[0] + x / 2), 6), 0.035)
+                self.assertLess(top[1] + z / 2, height)
+                self.assertLess(right[0] + z / 2, width)
+
+    def test_decimals_and_row_heights(self):
+        self.assertEqual([drawing.decimals(v) for v in (80, 6.6, 0.021, 12.25)], [0, 1, 3, 2])
+        self.assertEqual((drawing._lines("±0.1", 60), drawing._lines("구멍 6.6 - 볼트 6: 어긋남 0.6까지, 피치 ±0.42까지 조립됨", 85)), (1, 2))
 
     def test_views_of_a_pre_designed_part_stand_upright(self):
         """Height along Z: the front view is SolidWorks' bottom view, with the plan above it as in the draft."""
@@ -162,6 +218,8 @@ class NativeDrawingTests(unittest.TestCase):
         self.assertEqual(out["problems"], [])
         views = self.sw.ActiveDoc.views[1:]
         self.assertEqual([v.name for v in views], ["*아랫면", "*아랫면 위", "*아랫면 오른쪽", "*등각투상"])
+        self.assertEqual([v.mode for v in views], [1, 2, 1, 2])                      # hidden lines where holes are seen from the side
+        self.assertTrue(any(s.dim.Name == "pitch_x" for s in views[1].shown))        # sketches in the plan
         with patch.object(fake.Part, "GetModelViewNames", lambda part: ("*Front", "*Isometric")):
             out = drawing.create(self.sw, self.part, self.plan, str(self.folder / "other.SLDDRW"), height_axis="Z")
         self.assertEqual([v.name for v in self.sw.ActiveDoc.views[1:]], ["정면도", "평면도", "우측면도", "*Isometric"])

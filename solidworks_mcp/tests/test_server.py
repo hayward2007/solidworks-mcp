@@ -90,9 +90,36 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(self.sw.documents, [])
         self.assertIn("SUCCESS", self.call("create_new_part", skip_preview="API 시험용"))
         self.assertIn("SUCCESS", self.call("execute_python", code="d = new_document('drawing')"))
+        self.assertNotIn("[PREVIEW]", self.call("execute_python", code="t = sw.GetUserPreferenceStringValue(9)  # then NewDocument"))
         self.checked()
         self.assertIn("SUCCESS", self.call("execute_python", code="d = new_document('part')"))
         self.assertIn("[PREVIEW]", self.call("execute_python", code="d = new_document('part')"))      # one preview, one part
+
+    def test_every_way_to_draw_is_exact(self):
+        """The stand-in refuses to draw while SolidWorks would snap to what is near on the screen."""
+        self.call("create_new_part", skip_preview="시험")
+        text = self.call("execute_python", code="""
+sm = doc.SketchManager
+select(doc, plane('front'), 'PLANE'); call(sm, 'InsertSketch', True)
+call(sm, 'CreateLine', 0.0, 0.0, 0.0, 0.05, 0.0, 0.0)
+sm.CreateLine(0.05, 0.0, 0.0, 0.05, 0.03, 0.0)
+getattr(sm, 'CreateLine')(0.0, 0.01, 0.0, 0.05, 0.0103, 0.0)
+print(sm.AddToDB, [name for name, _ in val(sm, 'ActiveSketch').relations])""")
+        self.assertIn("False ['sgHORIZONTAL2D', 'sgVERTICAL2D']", text)                     # not for the sloping line
+        self.assertIn("SUCCESS", self.call("draw_circle", x=10, y=5, radius=3))
+        self.assertIn("SUCCESS", self.call("draw_rectangle", x1=0, y1=0, x2=5, y2=5))
+        sketch = self.sw.ActiveDoc.SketchManager.ActiveSketch
+        self.assertEqual([(s.points[0].X, s.points[0].Y) for s in sketch.segments if s.kind == "circle"], [(0.01, 0.005)])
+
+    def test_a_modelling_script_redraws_once(self):
+        self.call("create_new_part", skip_preview="시험")
+        self.call("execute_python", code="store['part'] = doc.FeatureManager, doc.ActiveView")
+        look = "print(getattr(store['part'][0], 'EnableFeat' + 'ureTree'), getattr(store['part'][1], 'EnableGraph' + 'icsUpdate'))"
+        self.assertIn("True True", self.call("execute_python", code=look))                          # reads only
+        self.assertIn("False False", self.call("execute_python", code=look + "  # InsertSketch"))
+        self.assertIn("False True", self.call("execute_python", code=look + "  # InsertSketch, SaveAs3"))   # thumbnail
+        self.assertIn("ZeroDivisionError", self.call("execute_python", code="InsertSketch = 1 / 0"))
+        self.assertIn("True True", self.call("execute_python", code=look))
 
     def test_script_for_another_document_does_not_run(self):
         self.call("create_new_part", skip_preview="시험")
@@ -117,10 +144,11 @@ class ToolTests(unittest.TestCase):
 with Sketch(sw, doc, "right", "plate sketch") as s:
     s.rectangle((10, 20), (60, 40)); s.circle((15, 10), 5); s.slot((0, 25), (10, 5), 90)
 call(s.feature, "Select2", False, 0)
-native.extrude(doc, 10 * mm).Name = "plate"
+native.extrude(doc, 10).Name = "plate"
 result = (s.status, native.select_edges(doc, [(5, 40, 40)]))
 """)
         self.assertIn('=== Result ===\n["fully",1]', text)
+        self.assertIn("lengths are mm here", self.call("execute_python", code="native.extrude(doc, 10 * mm)"))
         self.assertNotIn("[스케치]", text)
         self.assertIn('"open_sketches"', self.call("verify_model"))
 

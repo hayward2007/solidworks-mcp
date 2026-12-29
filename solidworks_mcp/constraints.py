@@ -10,7 +10,7 @@ import math
 import re
 
 from . import sizes
-from .com import NOCALL, as_interface, call, const, default_plane_name, origin_name, pick, select, select_origin, selected_count, val
+from .com import NOCALL, as_interface, call, const, default_plane_name, enums, origin_name, pick, select, select_origin, selected_count, snapped, switched, val
 from .predesign.spec import Q, spokes
 
 UNDER, FULLY, OVER = 2, 3, 4                                  # swConstrainedStatus_e
@@ -91,36 +91,17 @@ def define(sw, doc, names=None):
     return out
 
 
-class quiet_dimensions:
+def quiet_dimensions(sw):
     """No dialogs while dimensions are added; the user's options come back afterwards."""
-
-    def __init__(self, sw):
-        self.sw, self.saved = sw, {}
-
-    def __enter__(self):
-        wanted = {const(self.sw, "swInputDimValOnCreate", 10): False}
-        try:
-            from .com import enums
-            for name, value in enums(self.sw).items():        # "over defining dimension" prompt, named differently per release
-                low = name.lower()
-                if "overdefin" in low and "prompt" in low:
-                    wanted[int(value)] = False
-        except Exception:
-            pass
-        for toggle, state in wanted.items():
-            try:
-                self.saved[toggle] = bool(call(self.sw, "GetUserPreferenceToggle", toggle))
-                call(self.sw, "SetUserPreferenceToggle", toggle, state)
-            except Exception:
-                self.saved.pop(toggle, None)
-        return self
-
-    def __exit__(self, *_):
-        for toggle, state in self.saved.items():
-            try:
-                call(self.sw, "SetUserPreferenceToggle", toggle, state)
-            except Exception:
-                pass
+    wanted = {const(sw, "swInputDimValOnCreate", 10): False}
+    try:
+        for name, value in enums(sw).items():                 # "over defining dimension" prompt, named differently per release
+            low = name.lower()
+            if "overdefin" in low and "prompt" in low:
+                wanted[int(value)] = False
+    except Exception:
+        pass
+    return switched(sw, wanted)
 
 
 # ----------------------------------------------------------------------------------------
@@ -177,7 +158,7 @@ class Sketch:
         call(self.doc, "ClearSelection2", True)
         if not select(self.doc, self.plane, "PLANE"):
             raise SketchError(f"cannot select the plane {self.plane}")
-        self._quiet = quiet_dimensions(self.sw).__enter__()
+        self._quiet, self._origin_name = quiet_dimensions(self.sw).__enter__(), origin_name(self.doc)
         call(self.sm, "InsertSketch", True)
         self.sketch = val(self.sm, "ActiveSketch")
         if self.sketch is None:
@@ -221,11 +202,7 @@ class Sketch:
     def _create(self, method, *args):
         seg = call(self.sm, method, *args)
         if seg is None:                                                          # seen on SolidWorks 2025: nothing appears in this mode
-            self.sm.AddToDB = False
-            try:
-                seg = call(self.sm, method, *args)
-            finally:
-                self.sm.AddToDB = True
+            seg = snapped(self.sm, method, *args)
         if seg is None:
             raise SketchError(f"{self.name}: SolidWorks did not draw anything for {method}")
         return seg
@@ -283,7 +260,7 @@ class Sketch:
         """Add a relation; entities are sketch objects or the string "origin"."""
         call(self.doc, "ClearSelection2", True)
         for i, entity in enumerate(entities):
-            ok = select_origin(self.doc, bool(i)) if isinstance(entity, str) else pick(entity, bool(i))
+            ok = select_origin(self.doc, bool(i), name=self._origin_name) if isinstance(entity, str) else pick(entity, bool(i))
             if not ok:
                 raise SketchError(f"{self.name}: cannot select an entity for {relation}")
         call(self.doc, "SketchAddConstraints", relation)
@@ -299,7 +276,7 @@ class Sketch:
         role names it (width -> width@sketch)."""
         call(self.doc, "ClearSelection2", True)
         for i, entity in enumerate(entities):
-            ok = select_origin(self.doc, bool(i)) if isinstance(entity, str) else pick(entity, bool(i))
+            ok = select_origin(self.doc, bool(i), name=self._origin_name) if isinstance(entity, str) else pick(entity, bool(i))
             if not ok:
                 raise SketchError(f"{self.name}: cannot select an entity for {role}")
         horizontal = (how == "u") == self.u_is_horizontal

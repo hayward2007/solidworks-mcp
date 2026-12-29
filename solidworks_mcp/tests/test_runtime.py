@@ -1,15 +1,18 @@
 """Job runner and lease.  python -m unittest solidworks_mcp.tests.test_runtime"""
 import asyncio
 import os
+import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from solidworks_mcp.runtime import Lease, Runtime
 from solidworks_mcp.state import replace_file
+from solidworks_mcp.tests import fake_solidworks as fake
 
 
 def ok(text):
@@ -82,7 +85,7 @@ class RuntimeTests(unittest.TestCase):
     def setUp(self):
         self._temp = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp.cleanup)
-        self.runtime = Runtime(Lease(Path(self._temp.name) / "lease.json"), wait=0.2)
+        self.runtime = Runtime(Lease(Path(self._temp.name) / "lease.json"), wait=0.5)
         self.addCleanup(self.runtime.pool.shutdown)
 
     def test_everything_runs_in_one_thread(self):
@@ -118,6 +121,72 @@ class RuntimeTests(unittest.TestCase):
 
     def test_unknown_job(self):
         self.assertFalse(asyncio.run(self.runtime.result("j99"))["success"])
+
+
+class DrawingPathTests(unittest.TestCase):
+    def test_objects_of_pywin32_draw_exactly(self):
+        fake.install_stubs()
+        from solidworks_mcp import com
+
+        class CDispatch:
+            def __getattr__(self, name):
+                if name.startswith("_") or name == "AddToDB":
+                    raise AttributeError(name)
+                return lambda *args: (name, args, self.AddToDB)
+        module = types.ModuleType("win32com.client.dynamic")
+        module.CDispatch = CDispatch
+        with patch.dict(sys.modules, {"win32com.client.dynamic": module}):
+            com.draw_exactly()
+            com.draw_exactly()                                # once is enough
+        manager = CDispatch()
+        manager.AddToDB = False
+        self.assertEqual(manager.CreatePoint(1, 2, 0), ("CreatePoint", (1, 2, 0), True))
+        self.assertEqual(manager.InsertSketch(True), ("InsertSketch", (True,), False))
+        self.assertFalse(manager.AddToDB)
+        self.assertEqual(CDispatch().CreatePoint.func, com._exactly)
+
+
+class UninterruptedTests(unittest.TestCase):
+    """SolidWorks does no idle work between the calls of one job, and always does afterwards."""
+
+    def setUp(self):
+        fake.install_stubs()
+        from solidworks_mcp.com import uninterrupted
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        self.sw = fake.App("t.prtdot")
+        self.runtime = Runtime(Lease(Path(self._temp.name) / "lease.json"), around=lambda: uninterrupted(self.sw))
+        self.addCleanup(self.runtime.pool.shutdown)
+
+    def run_job(self, work):
+        return asyncio.run(self.runtime.call("t", work))
+
+    def test_only_during_the_job(self):
+        self.assertEqual(self.run_job(lambda: ok(str(self.sw.CommandInProgress)))["message"], "True")
+        self.assertFalse(self.sw.CommandInProgress)
+
+    def test_back_to_normal_after_an_error(self):
+        self.assertIn("ZeroDivisionError", self.run_job(lambda: 1 / 0)["message"])
+        self.assertFalse(self.sw.CommandInProgress)
+
+    def test_left_on_by_a_killed_server(self):
+        self.sw.commands = 3
+        self.run_job(lambda: ok("done"))
+        self.assertEqual(self.sw.commands, 0)
+
+    def test_without_solidworks(self):
+        self.sw = None
+        self.assertEqual(self.run_job(lambda: ok("done"))["message"], "done")
+
+    def test_pictures_without_animation_also_while_the_view_is_still(self):
+        from solidworks_mcp.com import pictures, still
+        doc = fake.Part(self.sw, "part")
+        with still(doc):
+            with self.assertRaises(ZeroDivisionError), pictures(self.sw, doc.ActiveView):
+                self.assertEqual((self.sw.numbers[38], doc.ActiveView.EnableGraphicsUpdate), (0.0, True))
+                1 / 0
+            self.assertEqual((self.sw.numbers[38], doc.ActiveView.EnableGraphicsUpdate), (0.5, False))
+        self.assertTrue(doc.ActiveView.EnableGraphicsUpdate and doc.FeatureManager.EnableFeatureTree)
 
 
 if __name__ == "__main__":
