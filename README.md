@@ -143,7 +143,7 @@ SolidWorks MCP Server는 Claude 같은 AI 에이전트가 SolidWorks를 직접 �
 | 설계 스킬 | `skills/solidworks-design`: Cowork처럼 서버 instructions를 넘기지 않는 클라이언트에서도 같은 작업 규칙을 불러오는 Claude 스킬이에요. 도구 설명에도 `knowledge_get("agent-guide")` 안내를 넣었어요. |
 | 출력 토큰 절감 | `execute_python` 결과 중복 제거, JSON 압축 출력(한글을 `\u` 이스케이프 없이), 트레이스백을 스크립트 부분만 남겨요. |
 | v5 토큰 절감 | 도구 설명 약 9,500 → 3,800 토큰(새 도구 포함), 일상 모델링 규칙은 `agent-guide` 한 장(약 900토큰), `design_context` compact는 약 11,000 → 4,200토큰 (글자 수로 낸 추정). |
-| v5 속도 | 같은 PC에서 같은 작업(도구 20번)이 296초 → 15초. 큰 파트 `verify_model` 143초 → 0.3초, 부품 100개 어셈블리 119초 → 1.7초, 모델링 스크립트 9.0초 → 4.0초 ([측정](docs/design-studio/VALIDATION.md)). |
+| v5 속도 | 같은 PC에서 같은 작업(도구 호출 약 20번)이 296초 → 15초. 큰 파트 `verify_model` 143초 → 0.3초, 부품 100개 어셈블리 119초 → 1.7초, 모델링 스크립트 9.0초 → 4.0초 ([측정](docs/design-studio/VALIDATION.md)). |
 | v5 정확도 | 스크립트로 그린 스케치 점이 화면에서 가까운 점에 달라붙어 0.2~0.5 mm(큰 파트에서는 7 mm 이상) 어긋나던 문제를 고쳤어요. 이제 준 좌표에 그대로 그려요. |
 | v5 안정성 | SolidWorks를 바탕화면에서 켜는 것과 같은 방식으로 켜서 평소 쓰는 라이선스(예: Premium)를 써요. 오래 걸리는 호출은 45초 뒤 작업으로 바뀌고 `job_result`로 받아요. 서버 프로세스가 여러 개여도 한 번에 하나만 SolidWorks를 써요. `execute_python(document=…)`은 다른 문서가 활성일 때 실행하지 않아요. |
 | v5 수정 | 한국어 SolidWorks에서 실패하던 `create_new_part`·`create_new_assembly`(템플릿 이름), 인자 수가 틀려 항상 실패하던 `fillet_edges`·`chamfer_edges`, 제자리 저장(`save_document`, `close_document(save)`), `.iges` 내보내기. |
@@ -156,7 +156,7 @@ SolidWorks MCP Server는 Claude 같은 AI 에이전트가 SolidWorks를 직접 �
 - Claude Desktop 또는 Claude Code
 - 처음 설치할 때 인터넷 연결 (pip 패키지 다운로드, 토폴로지 최적화용 numpy·scipy와 가설계 커널 포함 약 110 MB)
 
-검증 환경: SolidWorks 2025 (revision 33.5.0, 한국어 UI), Python 3.14.7, Claude Desktop (Windows, Microsoft Store/MSIX 설치판). v5 기능은 실제 SolidWorks의 새 문서에서 확인했어요(30/30, 네이티브 도구 62항목 모두 통과). `.venv\Scripts\python.exe -m solidworks_mcp.native_check`를 돌리면 내 PC에서도 1분 안에 확인할 수 있어요.
+검증 환경: SolidWorks 2025 (revision 33.5.0, 한국어 UI), Python 3.14.7, Claude Desktop (Windows, Microsoft Store/MSIX 설치판). v5 기능은 실제 SolidWorks의 새 문서에서 확인했어요(30/30, 네이티브 도구 62항목 모두 통과). `.venv\Scripts\python.exe -m solidworks_mcp.native_check`를 돌리면 내 PC에서도 1분 남짓이면 확인할 수 있어요.
 
 ### 빠른 시작
 
@@ -569,7 +569,7 @@ SolidWorks MCP Server is a [Model Context Protocol](https://modelcontextprotocol
 | v5 sketches and numbers | Generated sketches are fully defined with named dimensions; freely chosen sizes end in 0 or 5, others need a basis and a reason. |
 | v5 drawings | `design_drawing`: only the tolerances a function needs, each with its reason and computed numbers, reason table on sheet 2; a draft (PNG, PDF) from the pre-design before SolidWorks. |
 | v5 tokens | Tool list about 9,500 -> 3,800 tokens including the new tools, one short guide for routine work (about 900), compact `design_context` about 11,000 -> 4,200 (estimated from character counts). |
-| v5 speed | The same work (20 tool calls) on the same PC: 296 s -> 15 s. `verify_model` on a large part 143 s -> 0.3 s, on an assembly of 100 parts 119 s -> 1.7 s, a modelling script 9.0 s -> 4.0 s ([measurements](docs/design-studio/VALIDATION.md)). |
+| v5 speed | The same work (about 20 tool calls) on the same PC: 296 s -> 15 s. `verify_model` on a large part 143 s -> 0.3 s, on an assembly of 100 parts 119 s -> 1.7 s, a modelling script 9.0 s -> 4.0 s ([measurements](docs/design-studio/VALIDATION.md)). |
 | v5 accuracy | Sketch points drawn by scripts snapped to what was near on the screen and ended up 0.2 to 0.5 mm off, 7 mm or more in large parts. They now land exactly on the given coordinates. |
 | v5 stability | SolidWorks is started as from the desktop, so it uses your usual license (for example Premium). Calls longer than 45 s become jobs (`job_result`), one server process drives SolidWorks at a time, `execute_python(document=...)` refuses to run on another document. |
 | v5 fixes | `create_new_part` and `create_new_assembly` on localized installs, `fillet_edges` and `chamfer_edges` (wrong argument counts), saving in place (`save_document`, `close_document(save)`), `.iges` export. |
@@ -582,7 +582,7 @@ SolidWorks MCP Server is a [Model Context Protocol](https://modelcontextprotocol
 - Claude Desktop or Claude Code
 - Internet access for the first install (pip packages, about 110 MB including numpy and scipy for topology optimization and the pre-design kernel)
 
-Tested with SolidWorks 2025 (revision 33.5.0, Korean UI), Python 3.14.7 and Claude Desktop for Windows (Microsoft Store/MSIX build). The v5 features were checked on SolidWorks itself, in new documents (30/30, and all 62 checks of the native tools); `.venv\Scripts\python.exe -m solidworks_mcp.native_check` repeats that on your PC in under a minute.
+Tested with SolidWorks 2025 (revision 33.5.0, Korean UI), Python 3.14.7 and Claude Desktop for Windows (Microsoft Store/MSIX build). The v5 features were checked on SolidWorks itself, in new documents (30/30, and all 62 checks of the native tools); `.venv\Scripts\python.exe -m solidworks_mcp.native_check` repeats that on your PC in about a minute.
 
 ### Quick start
 
