@@ -44,6 +44,9 @@ Record each failure as an issue (design-workflow#issue-log) before trying a fix.
 ## A3 Insert and mate one component at a time
 - Insert near its pose. `Transform2` is fine before the component has mates; after that,
   only mates move it.
+- Many parts at once: `call(asm, "AddComponents3", strings(paths), arr(transforms), strings([""] * n))` with 16 numbers per part
+  (rotation rows, origin in m, scale 1, 0, 0, 0): 59 parts in 1.4 s. The files must be loaded; hidden parts are unloaded when the
+  assembly that used them closes, so load them right before.
 - Mates: `AddMate5`; error status 1 is success. Axis to axis: coincident (kind 0); concentric
   (kind 1) failed for two reference axes. Plane to plane: coincident or distance. Phase or
   clocking: angle (kind 6). Gear: kind 10 with the tooth counts as ratio. Lock: kind 16.

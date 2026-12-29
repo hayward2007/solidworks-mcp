@@ -77,6 +77,15 @@ Generators: `gear_design` / `create_gear` build all types below except strain wa
 - Equal-spacing assembly condition: (Zs + Zr) / N must be an integer (N planets).
 - Neighbour clearance: (Zs + Zp) sin(pi / N) > Zp + 2 (in module units).
 - 3 planets give statically determinate load sharing; more planets need floating or tight tolerances.
+- An assembly that turns (checked on SolidWorks 2025: two stages 20/30/80, 25:1, 59 parts): one rigid group (lock mates) for the
+  housing, one for each carrier with its pins and the next sun; every planet coincident with its pin axis and one face.
+  Place the parts with the phases from `gear_design`, then gear mates (kind 10, align 2, not flipped): ring axis and planet axis
+  Zr:Zp for every planet, sun axis and the axis of ONE planet Zs:Zp.
+- Check: create the driving angle mate at the present angle (two planes 90 deg apart, nothing moves), then change its dimension.
+  Creating it at another angle moves the parts once without the gear mates. All poses then follow i exactly; `check_interference`
+  over one repeat of the tooth pattern must stay 0, and a planet turned by 1 deg must be found.
+- By hand: drag the output carrier or a planet, everything follows. Dragging the sun shaft turned only the shaft, and gear mates
+  between two parts on the same axis did not carry a drag (`IDragOperator`).
 
 ## Strain wave and cycloidal drives
 - Strain wave: flexspline has 2 fewer teeth than the circular spline; ratio = Zf / (Zc - Zf), e.g. 160/162 -> 80:1. Buy complete units (Harmonic Drive CSF/SHF and equivalents).

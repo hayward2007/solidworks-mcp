@@ -156,7 +156,7 @@ SolidWorks MCP Server는 Claude 같은 AI 에이전트가 SolidWorks를 직접 �
 - Claude Desktop 또는 Claude Code
 - 처음 설치할 때 인터넷 연결 (pip 패키지 다운로드, 토폴로지 최적화용 numpy·scipy와 가설계 커널 포함 약 110 MB)
 
-검증 환경: SolidWorks 2025 (revision 33.5.0, 한국어 UI), Python 3.14.7, Claude Desktop (Windows, Microsoft Store/MSIX 설치판). v5 기능은 실제 SolidWorks의 새 문서에서 확인했어요(30/30, 네이티브 도구 62항목 모두 통과). `.venv\Scripts\python.exe -m solidworks_mcp.native_check`를 돌리면 내 PC에서도 1분 남짓이면 확인할 수 있어요.
+검증 환경: SolidWorks 2025 (revision 33.5.0, 한국어 UI), Python 3.14.7, Claude Desktop (Windows, Microsoft Store/MSIX 설치판). v5 기능은 실제 SolidWorks의 새 문서에서 확인했어요(32/32, 네이티브 도구 62항목 모두 통과). `.venv\Scripts\python.exe -m solidworks_mcp.native_check`를 돌리면 내 PC에서도 1분 남짓이면 확인할 수 있어요.
 
 ### 빠른 시작
 
@@ -464,6 +464,7 @@ SolidWorks 지원을 가장 먼저 해요. 진행 순서:
 - [ ] **기하공차 프레임**(특징 제어 틀) 자동 배치
 - [x] **표준 검증과 워크플로**: `verify_model`(V1 파트, V2 어셈블리), 어셈블리 가이드, 설계-모델링-검증 루프
 - [ ] **가공 최적화 모드**: 2.5D 밀링·공구 반경·벽/바닥 두께 제약 (조사 완료, `topology-optimization.md`의 계획 참고)
+- [x] **가설계에 톱니 추가**(`teeth`: 평기어·링기어)와 2단 유성기어 감속기 실기 검증
 - [ ] **유성기어 어셈블리 자동 배치**와 3D 최적화 결과의 리모델링 보조
 
 열전도(대류는 막 계수)는 자체 FE로 넣었어요. 유동 CFD(SOLIDWORKS Flow Simulation 연동)는 결과 신뢰성 문제로 계속 보류해요.
@@ -582,7 +583,7 @@ SolidWorks MCP Server is a [Model Context Protocol](https://modelcontextprotocol
 - Claude Desktop or Claude Code
 - Internet access for the first install (pip packages, about 110 MB including numpy and scipy for topology optimization and the pre-design kernel)
 
-Tested with SolidWorks 2025 (revision 33.5.0, Korean UI), Python 3.14.7 and Claude Desktop for Windows (Microsoft Store/MSIX build). The v5 features were checked on SolidWorks itself, in new documents (30/30, and all 62 checks of the native tools); `.venv\Scripts\python.exe -m solidworks_mcp.native_check` repeats that on your PC in about a minute.
+Tested with SolidWorks 2025 (revision 33.5.0, Korean UI), Python 3.14.7 and Claude Desktop for Windows (Microsoft Store/MSIX build). The v5 features were checked on SolidWorks itself, in new documents (32/32, and all 62 checks of the native tools); `.venv\Scripts\python.exe -m solidworks_mcp.native_check` repeats that on your PC in about a minute.
 
 ### Quick start
 
@@ -890,6 +891,7 @@ SolidWorks support comes first. Order of work:
 - [ ] **Geometric tolerance frames** placed automatically
 - [x] **Standard verification and workflow**: `verify_model` (V1 part, V2 assembly), assembly guide, design-model-verify loop
 - [ ] **Machining optimization mode**: 2.5D milling, tool radius, wall and floor thickness constraints (survey done; plan in `topology-optimization.md`)
+- [x] **Gear teeth in the pre-design** (`teeth`: spur and ring gears), checked on a two-stage planetary reducer
 - [ ] **Planetary assembly placement** and help with remodelling 3D optimization results
 
 Heat conduction (convection as film coefficients) is now built in with its own FE. Fluid CFD (SOLIDWORKS Flow Simulation) stays out of scope because its results were not trusted enough.
