@@ -100,3 +100,16 @@ def find(design, name):
     if by_parameter:
         raise ValueError(f"'{name}' sets several dimensions; name one: {', '.join(d['name'] for d in by_parameter)}")
     raise ValueError(f"unknown dimension '{name}'; known: {', '.join(d['name'] for d in dims)}")
+
+
+def counts(design: Design):
+    """{native name of a hole diameter: how many holes its sketch draws}, for the 4x in front of the dimension."""
+    out = {}
+    for f in design.features:
+        number = 0
+        for shape in f.data.get("shapes", ()):
+            if shape["kind"] == "circle":
+                number += 1
+                n = 4 if "grid" in shape else int(shape["polar"][0].value) if "polar" in shape else 1
+                out[f"d{'' if number == 1 else number}@{f.id} sketch"] = n
+    return out

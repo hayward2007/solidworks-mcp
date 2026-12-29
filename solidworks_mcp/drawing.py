@@ -7,8 +7,10 @@ create()     native drawing: third-angle views, model dimensions with the tolera
 """
 from __future__ import annotations
 
+import math
 import os
 import re
+import time
 
 from . import tolerances
 
@@ -16,7 +18,8 @@ PAPERS = {"A4": (6, 0.297, 0.210), "A3": (8, 0.420, 0.297), "A2": (9, 0.594, 0.4
 SCALES = ((10, 1), (5, 1), (2, 1), (1, 1), (1, 2), (1, 5), (1, 10), (1, 20), (1, 50), (1, 100))                   # ISO 5455
 NO_FORMAT = 13                                                # swDwgTemplateNone
 TOL_FIT, TOL_SYMMETRIC, TOL_BILATERAL = 8, 4, 2               # swTolType_e: fit with tolerance, symmetric, bilateral
-BELOW = 4                                                     # swDimensionTextCalloutBelow
+PREFIX, BELOW = 1, 4                                          # swDimensionTextPrefix, swDimensionTextCalloutBelow
+FONT = "굴림"                                                  # the PDF export fails on Korean text in the default font and in 맑은 고딕
 
 
 class DrawingError(RuntimeError):
@@ -77,6 +80,9 @@ def make_plan(entries, datums=None, design=None, sizes=None, process="cnc", gene
     for row in planned["rows"]:
         if row["kind"] == "size":
             row["native"] = native.get(row["dim"], row["dim"])
+    if design is not None:
+        from .predesign.dims import counts
+        planned["counts"] = counts(design)
     largest = max([abs(float(v["value"] if isinstance(v, dict) else v)) for v in (sizes or {}).values()] or [400])
     planned["general_note"] = tolerances.general_note(general, largest=max(120, largest))
     return planned
@@ -182,17 +188,85 @@ def _place(sw, drawing, model, path, paper, height_axis="Y"):
     return (up, down), iso is not None
 
 
-def _show_dimensions(sw, drawing):
+def _fonts(sw, drawing):
+    """Text formats of the drawing: a font with Korean letters, and small table text."""
     from .com import call, const
+    for name, fallback, height in (("swDetailingNoteTextFormat", 0, 0.0035), ("swDetailingDimensionTextFormat", 1, 0.0035),
+                                   ("swDetailingGeneralTableTextFormat", 7, TABLE_TEXT / 1000), ("swDetailingTableTextFormat", 17, TABLE_TEXT / 1000)):
+        index = const(sw, name, fallback)
+        text = call(drawing.Extension, "GetUserPreferenceTextFormat", index, 0)
+        if text is not None:
+            text.TypeFaceName, text.CharHeight = FONT, height
+            call(drawing.Extension, "SetUserPreferenceTextFormat", index, 0, text)
+
+
+def _show_dimensions(sw, drawing, first):
+    """Model dimensions, each in one view only: the view that shows the sketches (first) takes what it can."""
+    from .com import call, const, select, val
     kinds = const(sw, "swInsertDimensionsMarkedForDrawing", 32768) | const(sw, "swInsertDimensionsNotMarkedForDrawing", 524288)
+    views = _views(drawing)[:3]
+    for view in [views[first]] + [v for i, v in enumerate(views) if i != first]:
+        name = str(val(view, "GetName2"))
+        call(drawing, "ActivateView", name)
+        call(drawing, "ClearSelection2", True)
+        x, y = tuple(view.Position)[:2]
+        if select(drawing, name, "DRAWINGVIEW", x=x, y=y):
+            call(drawing, "InsertModelAnnotations3", 0, kinds, False, True, False, True)
     call(drawing, "ClearSelection2", True)
-    call(drawing, "InsertModelAnnotations3", 0, kinds, True, False, False, True)
 
 
-def _apply(model, drawing, planned):
-    """Set the tolerances on the model's dimensions and number them on the drawing. Returns what could not be done."""
+def _displayed(drawing):
+    """[(view, display dimension, name of the model dimension)] on the active sheet."""
     from .com import call, val
     from .revision.capture import short_name
+    out = []
+    for view in _views(drawing):
+        display = val(view, "GetFirstDisplayDimension5")
+        while display is not None:
+            out.append((view, display, short_name(call(display, "GetDimension2", 0).FullName)))
+            display = val(display, "GetNext5")
+    return out
+
+
+def decimals(value, most=4):
+    """Decimal places a value needs: 80 -> 0, 6.6 -> 1, 0.021 -> 3."""
+    return next((n for n in range(most) if abs(round(value, n) - value) < 1e-7), most)
+
+
+_REPEATED = re.compile(r"^(pitch_[xy]|pcd|x|y|angle)\d*@.*_cbore sketch$")      # a counterbore sits where its hole sits
+
+
+def _tidy(drawing, planned):
+    """Numbers with the decimals they need, the count of repeated holes, no dimension twice, and an even layout."""
+    from .com import NOCALL, call, val
+    counts, limits = planned.get("counts") or {}, {r["native"]: (r["lower"], r["upper"]) for r in planned["rows"] if r["kind"] == "size"}
+    chosen = lambda display, append: call(val(display, "GetAnnotation"), "Select3", append, NOCALL)
+    for _, display, name in _displayed(drawing):
+        if _REPEATED.match(name):
+            if chosen(display, False):
+                call(drawing.Extension, "DeleteSelection2", 0)
+            continue
+        dim = call(display, "GetDimension2", 0)
+        angle = name.startswith("angle")
+        value = math.degrees(float(dim.SystemValue)) if angle else float(dim.SystemValue) * 1000.0
+        tolerance = max(decimals(abs(v)) for v in limits.get(name, (0.0,)))
+        places = decimals(value, 2)
+        call(display, "SetPrecision3", places, places, tolerance, tolerance)
+        if counts.get(name, 1) > 1:
+            call(display, "SetText", PREFIX, f"{counts[name]}× <MOD-DIAM>")
+    shown = _displayed(drawing)
+    for view in _views(drawing):
+        name = val(view, "GetName2")
+        mine = [display for v, display, _ in shown if val(v, "GetName2") == name]
+        call(drawing, "ClearSelection2", True)
+        if len([d for i, d in enumerate(mine) if chosen(d, bool(i))]) > 1:
+            call(drawing.Extension, "AlignDimensions", 0, 0.0)                      # swAlignDimensionType_AutoArrange
+    call(drawing, "ClearSelection2", True)
+
+
+def _set_tolerances(model, planned):
+    """Tolerances on the model's dimensions. Returns (number of each dimension, what could not be done)."""
+    from .com import call, val
     problems, wanted = [], {}
     for row in planned["rows"]:
         if row["kind"] != "size":
@@ -212,17 +286,18 @@ def _apply(model, drawing, planned):
             if abs(float(val(tolerance, "GetMaxValue")) - row["upper"] / 1000.0) > 1e-9:
                 problems.append(f"{row['no']} {row['dim']}: SolidWorks가 공차 값 {row['text']}을 받지 않음")
         wanted[row["native"]] = row["no"]
+    return wanted, problems
+
+
+def _number(drawing, wanted):
+    """T1, T2, ... under the dimensions that carry a tolerance. Returns what is not visible in any view."""
+    from .com import call
     shown = set()
-    for view in _views(drawing):
-        display = val(view, "GetFirstDisplayDimension5")
-        while display is not None:
-            name = short_name(call(display, "GetDimension2", 0).FullName)
-            if name in wanted and name not in shown:
-                call(display, "SetText", BELOW, wanted[name])
-                shown.add(name)
-            display = val(display, "GetNext5")
-    problems += [f"{number} {name}: 공차는 넣었지만 도면 뷰에 이 치수가 보이지 않음" for name, number in wanted.items() if name not in shown]
-    return problems
+    for _, display, name in _displayed(drawing):
+        if name in wanted and name not in shown:
+            call(display, "SetText", BELOW, wanted[name])
+            shown.add(name)
+    return [f"{number} {name}: 공차는 넣었지만 도면 뷰에 이 치수가 보이지 않음" for name, number in wanted.items() if name not in shown]
 
 
 def _note(drawing, lines, x, y):
@@ -234,24 +309,60 @@ def _note(drawing, lines, x, y):
     return True
 
 
+TABLE_TEXT = 2.8                                              # mm
+
+
+def _lines(text, width_mm):
+    """Lines a text takes in a table cell; Korean letters are about as wide as they are high."""
+    wide = sum(1.0 if ord(c) > 0x1100 else 0.55 for c in str(text)) * TABLE_TEXT * 1.05
+    return max(1, math.ceil(wide / max(width_mm - 2.5, 1.0)))
+
+
+def _table(sw, drawing, rows, x, y, widths_mm, corner="TopLeft"):
+    """Table with its corner at x, y (m). None when SolidWorks does not make one."""
+    from .com import call, const, put
+    anchor = const(sw, f"swBOMConfigurationAnchor_{corner}", {"TopLeft": 1, "BottomRight": 4}[corner])
+    table = call(drawing, "InsertTableAnnotation2", False, x, y, anchor, "", len(rows), len(rows[0]))
+    if table is None:
+        return None
+    for column, width in enumerate(widths_mm):
+        call(table, "SetColumnWidth", column, width / 1000.0, 0)
+    for r, row in enumerate(rows):
+        for c, text in enumerate(row):
+            put(table, "Text", r, c, str(text))
+        height = max(_lines(text, width) for text, width in zip(row, widths_mm)) * TABLE_TEXT * 1.45 + 3.0
+        call(table, "SetRowHeight", r, height / 1000.0, 0)
+    return table
+
+
+def _title_block(sw, drawing, model, paper, scale):
+    """Small title block; only when the template brings no sheet format of its own."""
+    from .com import call, val
+    sheet = val(drawing, "GetCurrentSheet")
+    if int(list(val(sheet, "GetProperties2"))[1]) != NO_FORMAT:
+        return True
+    material = ((str(val(model, "MaterialIdName") or "").split("|") + [""])[1]) or "-"
+    mass = call(model.Extension, "CreateMassProperty")
+    source = os.path.basename(str(val(model, "GetPathName")))
+    rows = [("품명", os.path.splitext(source)[0], "재질", material),
+            ("척도", f"{scale[0]}:{scale[1]} ({paper})", "질량", f"{float(mass.Mass):.4g} kg" if mass is not None else "-"),
+            ("각법", "제3각법, 단위 mm", "날짜", time.strftime("%Y-%m-%d")),
+            ("파일", source, "상태", "검토용")]
+    return _table(sw, drawing, rows, PAPERS[paper][1] - 0.01, 0.01, (14, 46, 14, 46), "BottomRight") is not None
+
+
 def _reason_sheet(sw, drawing, planned, paper):
     """Second sheet with the reason table; a plain note when the table cannot be made."""
-    from .com import call, const, put
+    from .com import call
     code, width, height = PAPERS[paper]
     rows = tolerances.reason_table(planned)
     call(drawing, "NewSheet3", "공차 근거표", code, NO_FORMAT, 1.0, 1.0, False, "", width, height, "")
     call(drawing, "ActivateSheet", "공차 근거표")
     _note(drawing, ["공차 근거표: 번호마다 넣은 이유와 계산, 검사 방법"], 0.015, height - 0.012)
-    anchor = const(sw, "swBOMConfigurationAnchor_TopLeft", 1)
-    table = call(drawing, "InsertTableAnnotation2", False, 0.015, height - 0.025, anchor, "", len(rows), len(rows[0]))
-    if table is None:
-        return _note(drawing, [" / ".join(row) for row in rows], 0.015, height - 0.03) and False
-    shares = (0.05, 0.16, 0.17, 0.30, 0.22, 0.10)
-    for column, share in enumerate(shares):
-        call(table, "SetColumnWidth", column, (width - 0.03) * share, 0)
-    for r, row in enumerate(rows):
-        for c, text in enumerate(row):
-            put(table, "Text", r, c, str(text))
+    widths = [(width * 1000 - 30) * share for share in (0.05, 0.16, 0.17, 0.30, 0.22, 0.10)]
+    if _table(sw, drawing, rows, 0.015, height - 0.025, widths) is None:
+        _note(drawing, [" / ".join(row) for row in rows], 0.015, height - 0.03)
+        return False
     return True
 
 
@@ -270,17 +381,22 @@ def create(sw, model, planned, path=None, paper="A3", configured_template=None, 
         path += ".SLDDRW"
     if os.path.exists(path):
         raise DrawingError(f"{path} already exists; give another path")
+    wanted, problems = _set_tolerances(model, planned)
     code, width, height = PAPERS[paper]
     drawing = new_document(sw, "drawing", configured_template, (code, width, height))
     title = val(drawing, "GetTitle")
+    _fonts(sw, drawing)
     scale, iso = _place(sw, drawing, model, source, paper, height_axis)
-    _show_dimensions(sw, drawing)
-    problems = _apply(model, drawing, planned)
+    _show_dimensions(sw, drawing, 1 if height_axis == "Z" else 0)
+    problems += _number(drawing, wanted)
+    _tidy(drawing, planned)
     if not iso:
         problems.append("등각 뷰를 넣지 못함 (뷰 이름을 찾지 못함)")
     first = str(val(val(drawing, "GetCurrentSheet"), "GetName"))
-    if not _note(drawing, notes(planned), 0.015, 0.045):
+    if not _note(drawing, notes(planned), 0.015, 0.012 + 0.0055 * len(notes(planned))):
         problems.append("일반공차 노트를 넣지 못함")
+    if not _title_block(sw, drawing, model, paper, scale):
+        problems.append("표제란을 넣지 못함")
     if not _reason_sheet(sw, drawing, planned, paper):
         problems.append("근거표를 표가 아니라 글로 넣음")
     call(drawing, "ActivateSheet", first)
@@ -290,7 +406,9 @@ def create(sw, model, planned, path=None, paper="A3", configured_template=None, 
         raise DrawingError(f"the drawing '{title}' was made but not saved (error {error}); it is still open")
     pdf = os.path.splitext(path)[0] + ".pdf"
     if call(drawing, "SaveAs3", pdf, 0, 3) or not os.path.exists(pdf):
-        problems.append("PDF로 내보내지 못함")
+        problems.append(f"PDF로 내보내지 못함 (글꼴 '{FONT}'이 있는지 확인)")
+        if os.path.exists(pdf):
+            os.remove(pdf)                                                          # written, but without the model edges
         pdf = None
     return {"drawing": path, "pdf": pdf, "scale": f"{scale[0]}:{scale[1]}", "paper": paper,
             "tolerances": sum(r["kind"] == "size" for r in planned["rows"]), "problems": problems}
