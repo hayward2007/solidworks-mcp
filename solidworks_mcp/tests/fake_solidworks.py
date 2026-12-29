@@ -8,6 +8,7 @@ sketch is "fully defined" only when the relations and dimensions really fix ever
 Argument counts follow the published API signatures, and plane axes follow what was measured on SolidWorks
 2025 (knowledge/solidworks-api.md). Passing here is not a substitute for a run on SolidWorks itself.
 """
+import functools
 import importlib.machinery
 import itertools
 import math
@@ -73,8 +74,14 @@ class Com:
             def checked(*args):
                 assert len(args) == ARGUMENTS[name], f"{name} takes {ARGUMENTS[name]} arguments, got {len(args)}"
                 return member(*args)
-            return checked
-        return member
+            return _drawn(self, name, checked)
+        return _drawn(self, name, member)
+
+
+def _drawn(owner, name, member):
+    """What com.draw_exactly() does to the objects of pywin32."""
+    from solidworks_mcp import com
+    return functools.partial(com._exactly, member, owner, name) if name in com.DRAWN and callable(member) else member
 
 
 def _plain(value):
@@ -130,6 +137,21 @@ class Sketch(Com):
             def apply(self, x, y, z):
                 return {"front": (x, y, z), "top": (x, -z, y), "right": (-z, y, x)}[sketch.plane.base]
         return Transform()
+
+    Is3D = False
+
+    @property
+    def RelationManager(self):
+        sketch = self
+
+        class Relations(Com):
+            def AddRelation(self, entities, kind):
+                sketch.relations.append(({4: "sgHORIZONTAL2D", 5: "sgVERTICAL2D"}[kind], list(_plain(entities))))
+                return sketch.relations[-1]
+
+            def DeleteRelation(self, relation):
+                sketch.relations.remove(relation)
+        return Relations()
 
     def model(self, x, y):
         """Model point (mm) of sketch coordinates (metres)."""
@@ -601,6 +623,15 @@ class SketchManager(Com):
     def CreateLine(self, x0, y0, z0, x1, y1, z1):
         s = self._exact()
         return Segment(s, "line", [Point(s, x0, y0), Point(s, x1, y1)])
+
+    CreateCenterLine = CreateLine
+
+    def CreateCornerRectangle(self, x0, y0, z0, x1, y1, z1):
+        corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        return tuple(self.CreateLine(*a, 0.0, *b, 0.0) for a, b in zip(corners, corners[1:] + corners[:1]))
+
+    def CreateCircle(self, x, y, z, xr, yr, zr):
+        return self.CreateCircleByRadius(x, y, z, math.dist((x, y), (xr, yr)))
 
     def CreateCircleByRadius(self, x, y, z, r):
         s = self._exact()

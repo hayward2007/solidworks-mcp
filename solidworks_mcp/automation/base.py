@@ -16,6 +16,7 @@ from typing import Optional, Dict, Any, Tuple
 import win32com.client
 import pythoncom
 
+from .. import com
 from ..constants import SwErrors, SwPlanes, SwDocumentTypes, SwViews
 from ..config import get_config
 from ..utils import UnitConverter, find_solidworks, find_template
@@ -33,6 +34,7 @@ class SolidWorksAutomation:
     
     def __init__(self):
         """Initialize automation instance"""
+        com.draw_exactly()
         self._sw_app = None
         self._connected = False
         self._config = get_config()

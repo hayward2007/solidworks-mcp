@@ -95,6 +95,22 @@ class ToolTests(unittest.TestCase):
         self.assertIn("SUCCESS", self.call("execute_python", code="d = new_document('part')"))
         self.assertIn("[PREVIEW]", self.call("execute_python", code="d = new_document('part')"))      # one preview, one part
 
+    def test_every_way_to_draw_is_exact(self):
+        """The stand-in refuses to draw while SolidWorks would snap to what is near on the screen."""
+        self.call("create_new_part", skip_preview="시험")
+        text = self.call("execute_python", code="""
+sm = doc.SketchManager
+select(doc, plane('front'), 'PLANE'); call(sm, 'InsertSketch', True)
+call(sm, 'CreateLine', 0.0, 0.0, 0.0, 0.05, 0.0, 0.0)
+sm.CreateLine(0.05, 0.0, 0.0, 0.05, 0.03, 0.0)
+getattr(sm, 'CreateLine')(0.0, 0.01, 0.0, 0.05, 0.0103, 0.0)
+print(sm.AddToDB, [name for name, _ in val(sm, 'ActiveSketch').relations])""")
+        self.assertIn("False ['sgHORIZONTAL2D', 'sgVERTICAL2D']", text)                     # not for the sloping line
+        self.assertIn("SUCCESS", self.call("draw_circle", x=10, y=5, radius=3))
+        self.assertIn("SUCCESS", self.call("draw_rectangle", x1=0, y1=0, x2=5, y2=5))
+        sketch = self.sw.ActiveDoc.SketchManager.ActiveSketch
+        self.assertEqual([(s.points[0].X, s.points[0].Y) for s in sketch.segments if s.kind == "circle"], [(0.01, 0.005)])
+
     def test_a_modelling_script_redraws_once(self):
         self.call("create_new_part", skip_preview="시험")
         self.call("execute_python", code="store['part'] = doc.FeatureManager, doc.ActiveView")

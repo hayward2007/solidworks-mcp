@@ -304,8 +304,10 @@ def export_model(doc, fmt="step", path=None):
         base = os.path.splitext(source)[0] if source else os.path.join(
             tempfile.gettempdir(), "solidworks_mcp", re.sub(r"[^\w.-]+", "_", val(doc, "GetTitle")))
         path = base + suffix
-    elif not os.path.splitext(path)[1]:
-        path += suffix
+    else:
+        base, given = os.path.splitext(path)
+        if not given or (given.lower() != suffix and EXPORT_FORMATS.get(given.lower().lstrip(".")) == suffix):
+            path = base + suffix                                  # .iges: SolidWorks only takes .igs
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     error = call(doc, "SaveAs3", path, 0, 3)                      # silent + copy
     ok = error == 0 and os.path.exists(path)

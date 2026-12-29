@@ -8,10 +8,12 @@ SolidWorks 2025 is reached through late binding (pywin32 dynamic dispatch):
 * methods that take arguments are sometimes mistaken for properties
                                                           -> use call()
 * numeric arrays must be passed as VT_ARRAY | VT_R8        -> use arr()
+* sketch entities snap to what is near on the screen       -> draw_exactly()
 
 These helpers are also injected into execute_python scripts.
 """
 
+import functools
 import glob
 import json
 import os
@@ -34,6 +36,79 @@ def call(obj, name, *args):
     """Call a method that takes arguments, forcing method (not property) semantics."""
     obj._FlagAsMethod(name)
     return getattr(obj, name)(*args)
+
+
+# ----------------------------------------------------------------------------------------
+# sketch entities where the coordinates say
+# ----------------------------------------------------------------------------------------
+DRAWN = frozenset("CreateLine CreateCenterLine CreatePoint CreateCircle CreateCircleByRadius CreateArc Create3PointArc CreateEllipse "
+                  "CreateEllipticalArc CreatePolygon CreateParallelogram CreateCornerRectangle CreateCenterRectangle "
+                  "Create3PointCornerRectangle Create3PointCenterRectangle CreateSketchSlot CreateSpline CreateSpline2 CreateSpline3".split())
+HORIZONTAL, VERTICAL, OVER_DEFINED = 4, 5, 4                    # swConstraintType_e, swConstrainedStatus_e
+
+
+def _exactly(draw, manager, name, *args):
+    """Draw straight into the database. The plain call snaps to points, quadrants and lines that are near on the screen:
+    measured on SolidWorks 2025, a centre 0.5 mm off in a 60 mm part, and with a 2 m plate in view small circles 2 to
+    7 mm off or not drawn at all, without an error. End points at the same place still become one point."""
+    try:
+        snaps = not manager.AddToDB
+    except Exception:
+        snaps = False                                            # not a sketch manager
+    if not snaps:
+        return draw(*args)
+    manager.AddToDB = True
+    try:
+        made = draw(*args)
+    finally:
+        manager.AddToDB = False
+    if made is not None and name in ("CreateLine", "CreateCenterLine") and len(args) == 6:
+        _level(manager, made, args)
+    return made
+
+
+def _level(manager, line, ends):
+    """The horizontal or vertical relation that SolidWorks gives such a line by itself, only when it is exactly so."""
+    dx, dy = abs(ends[3] - ends[0]), abs(ends[4] - ends[1])
+    kind = HORIZONTAL if dy < 1e-9 < dx else VERTICAL if dx < 1e-9 < dy else None
+    try:
+        sketch = val(manager, "ActiveSketch")
+        if kind is None or val(sketch, "Is3D"):
+            return
+        relations = val(sketch, "RelationManager")
+        relation = call(relations, "AddRelation", win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, [line]), kind)
+        if relation is not None and int(val(sketch, "GetConstrainedStatus")) == OVER_DEFINED:
+            call(relations, "DeleteRelation", relation)
+    except Exception:
+        pass                                                     # the line is right; the relation can be added later
+
+
+def snapped(manager, name, *args):
+    """The plain call; only where dimensions put the entity in its place afterwards."""
+    manager._FlagAsMethod(name)
+    member, state = getattr(manager, name), manager.AddToDB
+    manager.AddToDB = False
+    try:
+        return (member.args[0] if isinstance(member, functools.partial) else member)(*args)
+    finally:
+        manager.AddToDB = state
+
+
+def draw_exactly():
+    """From now on every way to draw is exact, also sm.CreateLine(...) and helpers written in a script."""
+    try:
+        from win32com.client.dynamic import CDispatch
+    except ImportError:
+        return
+    plain = CDispatch.__getattr__
+    if getattr(plain, "exact", False):
+        return
+
+    def __getattr__(self, name):
+        member = plain(self, name)
+        return functools.partial(_exactly, member, self, name) if name in DRAWN and callable(member) else member
+    __getattr__.exact = True
+    CDispatch.__getattr__ = __getattr__
 
 
 def put(obj, name, *args):

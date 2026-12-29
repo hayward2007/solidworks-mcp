@@ -1,9 +1,11 @@
 """Job runner and lease.  python -m unittest solidworks_mcp.tests.test_runtime"""
 import asyncio
 import os
+import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -119,6 +121,29 @@ class RuntimeTests(unittest.TestCase):
 
     def test_unknown_job(self):
         self.assertFalse(asyncio.run(self.runtime.result("j99"))["success"])
+
+
+class DrawingPathTests(unittest.TestCase):
+    def test_objects_of_pywin32_draw_exactly(self):
+        fake.install_stubs()
+        from solidworks_mcp import com
+
+        class CDispatch:
+            def __getattr__(self, name):
+                if name.startswith("_") or name == "AddToDB":
+                    raise AttributeError(name)
+                return lambda *args: (name, args, self.AddToDB)
+        module = types.ModuleType("win32com.client.dynamic")
+        module.CDispatch = CDispatch
+        with patch.dict(sys.modules, {"win32com.client.dynamic": module}):
+            com.draw_exactly()
+            com.draw_exactly()                                # once is enough
+        manager = CDispatch()
+        manager.AddToDB = False
+        self.assertEqual(manager.CreatePoint(1, 2, 0), ("CreatePoint", (1, 2, 0), True))
+        self.assertEqual(manager.InsertSketch(True), ("InsertSketch", (True,), False))
+        self.assertFalse(manager.AddToDB)
+        self.assertEqual(CDispatch().CreatePoint.func, com._exactly)
 
 
 class UninterruptedTests(unittest.TestCase):

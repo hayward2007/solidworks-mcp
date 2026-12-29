@@ -10,7 +10,7 @@ import math
 import re
 
 from . import sizes
-from .com import NOCALL, as_interface, call, const, default_plane_name, enums, origin_name, pick, select, select_origin, selected_count, switched, val
+from .com import NOCALL, as_interface, call, const, default_plane_name, enums, origin_name, pick, select, select_origin, selected_count, snapped, switched, val
 from .predesign.spec import Q, spokes
 
 UNDER, FULLY, OVER = 2, 3, 4                                  # swConstrainedStatus_e
@@ -202,11 +202,7 @@ class Sketch:
     def _create(self, method, *args):
         seg = call(self.sm, method, *args)
         if seg is None:                                                          # seen on SolidWorks 2025: nothing appears in this mode
-            self.sm.AddToDB = False
-            try:
-                seg = call(self.sm, method, *args)
-            finally:
-                self.sm.AddToDB = True
+            seg = snapped(self.sm, method, *args)
         if seg is None:
             raise SketchError(f"{self.name}: SolidWorks did not draw anything for {method}")
         return seg
