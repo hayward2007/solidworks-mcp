@@ -19,6 +19,7 @@ SCALES = ((10, 1), (5, 1), (2, 1), (1, 1), (1, 2), (1, 5), (1, 10), (1, 20), (1,
 NO_FORMAT = 13                                                # swDwgTemplateNone
 TOL_FIT, TOL_SYMMETRIC, TOL_BILATERAL = 8, 4, 2               # swTolType_e: fit with tolerance, symmetric, bilateral
 PREFIX, BELOW = 1, 4                                          # swDimensionTextPrefix, swDimensionTextCalloutBelow
+HIDDEN_LINES = 1                                              # swDisplayMode_e: hidden lines dashed
 FONT = "굴림"                                                  # the PDF export fails on Korean text in the default font and in 맑은 고딕
 
 
@@ -183,6 +184,9 @@ def _place(sw, drawing, model, path, paper, height_axis="Y"):
             raise DrawingError("SolidWorks did not create the three views; is the model file still at its saved path?")
         for view, spot in zip(_views(drawing), spots):
             view.Position = arr(spot)
+    for i, view in enumerate(_views(drawing)):                                      # holes seen from the side: dashed lines
+        if i != (1 if height_axis == "Z" else 0):
+            call(view, "SetDisplayMode3", False, HIDDEN_LINES, False, True)
     name = _view_name(model, "iso")
     iso = call(drawing, "CreateDrawViewFromModelView3", path, name, width * 0.78, height * 0.74, 0.0) if name else None
     return (up, down), iso is not None
@@ -211,7 +215,7 @@ def _show_dimensions(sw, drawing, first):
         call(drawing, "ClearSelection2", True)
         x, y = tuple(view.Position)[:2]
         if select(drawing, name, "DRAWINGVIEW", x=x, y=y):
-            call(drawing, "InsertModelAnnotations3", 0, kinds, False, True, False, True)
+            call(drawing, "InsertModelAnnotations3", 0, kinds, False, True, True, True)    # also those of hidden edges: hole depths
     call(drawing, "ClearSelection2", True)
 
 
@@ -233,14 +237,14 @@ def decimals(value, most=4):
     return next((n for n in range(most) if abs(round(value, n) - value) < 1e-7), most)
 
 
-_REPEATED = re.compile(r"^(pitch_[xy]|pcd|x|y|angle)\d*@.*_cbore sketch$")      # a counterbore sits where its hole sits
+_REPEATED = re.compile(r"^((pitch_[xy]|pcd|x|y|angle)\d*@.*_cbore sketch|offset@.*)$")    # a counterbore sits where its hole sits; sketch planes
 
 
 def _tidy(drawing, planned):
     """Numbers with the decimals they need, the count of repeated holes, no dimension twice, and an even layout."""
-    from .com import NOCALL, call, val
+    from .com import call, pick, val
     counts, limits = planned.get("counts") or {}, {r["native"]: (r["lower"], r["upper"]) for r in planned["rows"] if r["kind"] == "size"}
-    chosen = lambda display, append: call(val(display, "GetAnnotation"), "Select3", append, NOCALL)
+    chosen = lambda display, append: pick(val(display, "GetAnnotation"), append)
     for _, display, name in _displayed(drawing):
         if _REPEATED.match(name):
             if chosen(display, False):
@@ -258,6 +262,7 @@ def _tidy(drawing, planned):
     for view in _views(drawing):
         name = val(view, "GetName2")
         mine = [display for v, display, _ in shown if val(v, "GetName2") == name]
+        call(drawing, "ActivateView", str(name))
         call(drawing, "ClearSelection2", True)
         if len([d for i, d in enumerate(mine) if chosen(d, bool(i))]) > 1:
             call(drawing.Extension, "AlignDimensions", 0, 0.0)                      # swAlignDimensionType_AutoArrange
