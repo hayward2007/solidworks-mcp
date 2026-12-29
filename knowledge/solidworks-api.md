@@ -8,7 +8,9 @@ summary: Calls and argument lists that are known to work through this server, pl
 
 ## Rules that prevent most failures
 - Late binding: read zero-argument members with `val(obj, "Name")`, call methods that take arguments with `call(obj, "Name", ...)`. Never write `obj.GetType()`.
-- The API uses metres and radians (`mm`, `deg` helpers).
+- The API uses metres and radians (`mm`, `deg` helpers); `Sketch` and `native` take mm and degrees.
+- Sketch entities land exactly on the given coordinates: the server draws them straight into the database (`AddToDB`), however the script calls them, and gives an exactly horizontal or vertical line that relation. The plain API call snaps to what is near on the screen without an error: measured 0.2 to 0.5 mm off in 100 to 500 mm parts, and with a 2 m plate in view one small circle 7 mm off or more and another not drawn at all.
+- While a script models, the view and the feature tree are redrawn once at the end (about twice as fast). `render()` works as usual; a script that saves or calls `SaveBMP` keeps the view on.
 - Localized UI: default planes and origin are named per language (Korean: 정면, 윗면, 우측면, 원점). Use `plane("front")`. Feature type names (`GetTypeName2`) are language independent.
 - Named views like "*Isometric" fail in localized UI: use view ids, `call(doc, "ShowNamedView2", "", 7)` (1 front, 2 back, 3 left, 4 right, 5 top, 6 bottom, 7 iso).
 - After creating a feature in a part, rename it right away: `call(doc, "FeatureByPositionReverse", 0).Name = "..."`. Not in an assembly: there the last feature is the MateGroup (Korean 메이트); find new mates with `FeatureByName` or a feature-list diff (assembly-guide).
@@ -32,7 +34,7 @@ call(sk, "Select2", False, 0)
 rev = call(doc.FeatureManager, "FeatureRevolve2", True, True, False, False, False, False, 0, 0,
            2 * math.pi, 0, False, False, 0, 0, 0, 0, 0, True, True, True)
 ```
-- Do not set `sm.AddToDB = True` right after `InsertSketch` in a 2D sketch: lines were silently not created. Default inference merges shared endpoints; check `len(val(val(sm, "ActiveSketch"), "GetSketchContours"))`.
+- Shared end points become one point; check `len(val(val(sm, "ActiveSketch"), "GetSketchContours"))`.
 
 ## Fully defined sketches
 ```python
@@ -105,9 +107,22 @@ Temporary body booleans are fast (about 0.3 s for two gears) and accept mirror t
 ## Images and export
 - `render_views` / `render()` hide sketches, planes and axes, save PNGs, return one small grid, and restore the user's view.
 - `export_model` uses Save As copy (STEP, STL, 3MF, IGES, Parasolid, PDF for drawings).
+- `ViewZoomtofit2` takes 0.5 s because the view glides there (`swViewAnimationSpeed`, 38); `render()` switches that off while it takes pictures.
+
+## Drawings (verified on SolidWorks 2025)
+- PDF with Korean notes: in the default font (Century Gothic) or 맑은 고딕, `SaveAs3(pdf, 0, 3)` answers 1 and the views come out without model edges. 굴림 works.
+- The first view changes the scale of the sheet when "automatically scale new drawing views" is on (toggle 86).
+- `InsertModelAnnotations3` brings the depth of blind holes only with hidden-feature dimensions on. Select dimensions with `Select2`; `Select3` answers False through late binding. `AlignDimensions(0, 0.0)` arranges the selected dimensions of one view.
+
+## Starting and connecting
+- `GetActiveObject("SldWorks.Application")` finds the running SolidWorks. `Dispatch` starts another one when none is registered yet (`SLDWORKS.exe -Embedding`): hidden, and reported to come up as Standard where the desktop start gives Premium. The server starts it through the shell (`explorer.exe <path>`, 15 s to `StartupProcessCompleted`, Premium).
+- `sw.GetCurrentLicenseType()`: 0 Standard, 6 Professional, 7 Premium.
+
+## Speed from another process
+- Every call waits for the idle work of SolidWorks, 13 to 20 ms; with `sw.CommandInProgress = True` it takes about 0.3 ms. The property counts: every True needs its own False. The server sets it around each tool call and takes back whatever is left.
 
 ## Gears, sweeps, imports (verified on SolidWorks 2025)
-- 2D sketch with `sm.AddToDB = True` after `InsertSketch`: arcs, splines and lines are created exactly (no snapping) and about 2x faster; shared end points form one contour (check `len(val(sk, "GetSketchContours"))`). If entities are missing, retry with AddToDB False.
+- With many entities set `sm.AddToDB = True` once after `InsertSketch` and `False` at the end: it saves the switch per entity, and lines then get no horizontal or vertical relation.
 - Cut sweep with constant twist: `call(fm, "InsertCutSwept5", False, True, 8, False, False, 0, 0, False, 0, 0, 0, 0, True, True, twist, True, False, False, False, False, 0, 0)` (profile mark 1, path mark 4, twist in radians, sign honoured). The twist is silently dropped when the path (the gear axis) runs inside the body: keep the axis in air (construction bore) and add the hub afterwards.
 - A sweep starts at the path end nearer the profile; start translation paths at the middle of the profile, or the result goes the opposite way.
 - Probe material without changing the model: `call(modeler, "CreateBodyFromCyl", arr([x, y, z, ax, ay, az, r, h]))` (base centre, axis, radius, height) and intersect with `call(body.Copy, "Operations2", 15901, tool, err)`; err 0/1 is success, anything else is a failed boolean (do not read it as zero volume).

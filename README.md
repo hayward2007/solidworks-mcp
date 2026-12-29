@@ -45,7 +45,7 @@ sw-design connect --client codex --apply
 sw-design start sensor-front-demo --agent codex
 ```
 
-Windows에서는 `.venv\Scripts\python.exe -m pip install -e ".[cad]"`와
+Windows에서는 `.venv\Scripts\python.exe -m pip install -e ".[cad,predesign]"`와
 `.venv\Scripts\sw-design.exe`를 사용합니다. `connect --client claude-code --apply`도 지원합니다.
 예제는 가정 기반의 실제 계산 반복이며 제품 실측·해석·승인 결과가 아닙니다.
 
@@ -143,8 +143,10 @@ SolidWorks MCP Server는 Claude 같은 AI 에이전트가 SolidWorks를 직접 �
 | 설계 스킬 | `skills/solidworks-design`: Cowork처럼 서버 instructions를 넘기지 않는 클라이언트에서도 같은 작업 규칙을 불러오는 Claude 스킬이에요. 도구 설명에도 `knowledge_get("agent-guide")` 안내를 넣었어요. |
 | 출력 토큰 절감 | `execute_python` 결과 중복 제거, JSON 압축 출력(한글을 `\u` 이스케이프 없이), 트레이스백을 스크립트 부분만 남겨요. |
 | v5 토큰 절감 | 도구 설명 약 9,500 → 3,800 토큰(새 도구 포함), 일상 모델링 규칙은 `agent-guide` 한 장(약 900토큰), `design_context` compact는 약 11,000 → 4,200토큰 (글자 수로 낸 추정). |
-| v5 안정성 | 오래 걸리는 호출은 45초 뒤 작업으로 바뀌고 `job_result`로 받아요. 서버 프로세스가 여러 개여도 한 번에 하나만 SolidWorks를 써요. `execute_python(document=…)`은 다른 문서가 활성일 때 실행하지 않아요. |
-| v5 수정 | 한국어 SolidWorks에서 실패하던 `create_new_part`(템플릿 이름), 인자 수가 틀려 항상 실패하던 `fillet_edges`·`chamfer_edges`, 큰 모델에서 1분 넘게 걸리던 `verify_model`의 면·모서리 분류. |
+| v5 속도 | 같은 PC에서 같은 작업(도구 20번)이 296초 → 15초. 큰 파트 `verify_model` 143초 → 0.3초, 부품 100개 어셈블리 119초 → 1.7초, 모델링 스크립트 9.0초 → 4.0초 ([측정](docs/design-studio/VALIDATION.md)). |
+| v5 정확도 | 스크립트로 그린 스케치 점이 화면에서 가까운 점에 달라붙어 0.2~0.5 mm(큰 파트에서는 7 mm 이상) 어긋나던 문제를 고쳤어요. 이제 준 좌표에 그대로 그려요. |
+| v5 안정성 | SolidWorks를 바탕화면에서 켜는 것과 같은 방식으로 켜서 평소 쓰는 라이선스(예: Premium)를 써요. 오래 걸리는 호출은 45초 뒤 작업으로 바뀌고 `job_result`로 받아요. 서버 프로세스가 여러 개여도 한 번에 하나만 SolidWorks를 써요. `execute_python(document=…)`은 다른 문서가 활성일 때 실행하지 않아요. |
+| v5 수정 | 한국어 SolidWorks에서 실패하던 `create_new_part`·`create_new_assembly`(템플릿 이름), 인자 수가 틀려 항상 실패하던 `fillet_edges`·`chamfer_edges`, 제자리 저장(`save_document`, `close_document(save)`), `.iges` 내보내기. |
 
 ### 요구 사항
 
@@ -154,7 +156,7 @@ SolidWorks MCP Server는 Claude 같은 AI 에이전트가 SolidWorks를 직접 �
 - Claude Desktop 또는 Claude Code
 - 처음 설치할 때 인터넷 연결 (pip 패키지 다운로드, 토폴로지 최적화용 numpy·scipy와 가설계 커널 포함 약 110 MB)
 
-검증 환경: SolidWorks 2025 (revision 33.5.0, 한국어 UI), Python 3.14.7, Claude Desktop (Windows, Microsoft Store/MSIX 설치판). v5의 새 기능은 아직 SolidWorks 대역(stand-in)에서만 시험했어요. PC에서 `.venv\Scripts\python.exe -m solidworks_mcp.native_check`를 돌리면 실제 SolidWorks의 새 문서에서 한 번에 확인해요.
+검증 환경: SolidWorks 2025 (revision 33.5.0, 한국어 UI), Python 3.14.7, Claude Desktop (Windows, Microsoft Store/MSIX 설치판). v5 기능은 실제 SolidWorks의 새 문서에서 확인했어요(30/30, 네이티브 도구 62항목 모두 통과). `.venv\Scripts\python.exe -m solidworks_mcp.native_check`를 돌리면 내 PC에서도 1분 안에 확인할 수 있어요.
 
 ### 빠른 시작
 
@@ -181,7 +183,7 @@ Claude의 설정(Settings) → 개발자(Developer)에서 `solidworks` 서버가
 1. 코드를 받아요: `%USERPROFILE%\solidworks-mcp`에 `git clone`(git이 없으면 GitHub ZIP)하고, 이미 있으면 업데이트해요. 저장소 안의 `setup_windows.bat`으로 실행하면 그 폴더를 그대로 써요.
 2. 64비트 Python 3.10 이상을 찾아요: `py -0p` 목록 → `py -3` → PATH의 `python` → `%LOCALAPPDATA%\Python\pythoncore-3.*`, `%LOCALAPPDATA%\Programs\Python\Python3*`, `%ProgramFiles%\Python3*` 순서예요. numpy·scipy·pywin32 휠이 있는 3.10–3.14 중 가장 새 버전을 골라요. 없으면 winget으로 Python 3.13을 설치할지 물어봐요(`-InstallPython`이면 묻지 않고 설치).
 3. 프로젝트 폴더에 가상환경 `.venv`를 만들어요 (이미 있으면 다시 써요).
-4. `requirements.txt`를 설치해요 (`mcp` 1.x, `pywin32`, `python-dotenv`, `Pillow`, `numpy`, `scipy`, 가설계용 `cadquery-ocp-novtk`).
+4. `requirements.txt`를 설치하고(`mcp` 1.x, `pywin32`, `python-dotenv`, `Pillow`, `numpy`, `scipy`), 가설계용 커널이 없으면 `cadquery-ocp-novtk`를 더 설치해요. `cadquery`가 이미 있으면 그 커널을 그대로 써요.
 5. 서버 자가 진단: Claude Desktop과 같은 방식(stdio)으로 서버를 띄워서 MCP 초기화와 도구 목록(기본 23개)을 확인해요.
 6. Claude Desktop 설정 파일에 `solidworks` 서버를 등록해요. 다른 서버와 설정은 그대로 두고, 바꾸기 전에 `claude_desktop_config.json.bak-날짜-시간` 백업을 만들어요. Microsoft Store(MSIX) 설치판의 설정 위치도 함께 갱신해요.
 7. Claude Code(`claude` CLI)가 있으면 `claude mcp add --scope user`로 등록하고 설계 스킬을 `~/.claude/skills/solidworks-design`에 복사해요. Claude Desktop·claude.ai에 올릴 `dist\solidworks-design.zip`도 만들어요.
@@ -330,7 +332,7 @@ with Sketch(sw, doc, "top", "plate sketch") as s:      # mm, 끝나면 완전 �
     s.rectangle((0, 0), (P["w"], P["h"]))
     s.circle((0, 0), 10)
 call(s.feature, "Select2", False, 0)
-native.extrude(doc, P["t"] * mm).Name = "plate"
+native.extrude(doc, P["t"]).Name = "plate"            # mm
 result = report()                        # 오류, 바디, 경계 상자, 질량
 ```
 
@@ -421,7 +423,7 @@ result = report()                        # 오류, 바디, 경계 상자, 질량
 
 **응답이 `[PREVIEW]`, `[RUNNING]`, `[BUSY]`, `[WRONG DOCUMENT]`로 시작해요**: 오류가 아니라 순서 안내예요. 차례로 가설계를 먼저 확인, `job_result`로 결과 받기, 다른 프로그램이 SolidWorks를 놓을 때까지 기다리기, 맞는 문서를 활성화하기예요.
 
-**`the pre-design kernel is not installed`**: `.venv\Scripts\python.exe -m pip install cadquery-ocp-novtk` (약 48 MB)
+**`the pre-design kernel is not installed`**: `.venv\Scripts\python.exe -m pip install cadquery-ocp-novtk` (약 48 MB). `cadquery`를 쓰는 환경이면 대신 `cadquery`를 설치하세요. 두 커널 패키지를 같이 깔면 서로 덮어써요.
 
 **Claude에 SolidWorks 도구가 안 보여요**
 
@@ -458,7 +460,8 @@ SolidWorks 지원을 가장 먼저 해요. 진행 순서:
 - [x] **토폴로지 최적화**: 2D/3D 강성·컴플라이언트 메커니즘 (ToPy 포팅), 2D 결과는 돌출 파트로
 - [x] **열·복합 위상 최적화**: 열전도 + 대류 경계, 최대 하중·열의 2배 설계, 체결부 자동 처리와 검토, 자동 부피율
 - [x] **v5 가설계·버전 관리·완전 구속·도면**: `design_preview`, `design_revision`, `design_drawing`, `sketch_audit`
-- [ ] **v5 기능의 SolidWorks 실기 검증**(`native_check`)과 기하공차 프레임(특징 제어 틀) 자동 배치
+- [x] **v5 기능의 SolidWorks 실기 검증**(`native_check`)과 속도 측정
+- [ ] **기하공차 프레임**(특징 제어 틀) 자동 배치
 - [x] **표준 검증과 워크플로**: `verify_model`(V1 파트, V2 어셈블리), 어셈블리 가이드, 설계-모델링-검증 루프
 - [ ] **가공 최적화 모드**: 2.5D 밀링·공구 반경·벽/바닥 두께 제약 (조사 완료, `topology-optimization.md`의 계획 참고)
 - [ ] **유성기어 어셈블리 자동 배치**와 3D 최적화 결과의 리모델링 보조
@@ -566,8 +569,10 @@ SolidWorks MCP Server is a [Model Context Protocol](https://modelcontextprotocol
 | v5 sketches and numbers | Generated sketches are fully defined with named dimensions; freely chosen sizes end in 0 or 5, others need a basis and a reason. |
 | v5 drawings | `design_drawing`: only the tolerances a function needs, each with its reason and computed numbers, reason table on sheet 2; a draft (PNG, PDF) from the pre-design before SolidWorks. |
 | v5 tokens | Tool list about 9,500 -> 3,800 tokens including the new tools, one short guide for routine work (about 900), compact `design_context` about 11,000 -> 4,200 (estimated from character counts). |
-| v5 stability | Calls longer than 45 s become jobs (`job_result`), one server process drives SolidWorks at a time, `execute_python(document=...)` refuses to run on another document. |
-| v5 fixes | `create_new_part` on localized installs, `fillet_edges` and `chamfer_edges` (wrong argument counts), face and edge classification that made `verify_model` take over a minute on large models. |
+| v5 speed | The same work (20 tool calls) on the same PC: 296 s -> 15 s. `verify_model` on a large part 143 s -> 0.3 s, on an assembly of 100 parts 119 s -> 1.7 s, a modelling script 9.0 s -> 4.0 s ([measurements](docs/design-studio/VALIDATION.md)). |
+| v5 accuracy | Sketch points drawn by scripts snapped to what was near on the screen and ended up 0.2 to 0.5 mm off, 7 mm or more in large parts. They now land exactly on the given coordinates. |
+| v5 stability | SolidWorks is started as from the desktop, so it uses your usual license (for example Premium). Calls longer than 45 s become jobs (`job_result`), one server process drives SolidWorks at a time, `execute_python(document=...)` refuses to run on another document. |
+| v5 fixes | `create_new_part` and `create_new_assembly` on localized installs, `fillet_edges` and `chamfer_edges` (wrong argument counts), saving in place (`save_document`, `close_document(save)`), `.iges` export. |
 
 ### Requirements
 
@@ -577,7 +582,7 @@ SolidWorks MCP Server is a [Model Context Protocol](https://modelcontextprotocol
 - Claude Desktop or Claude Code
 - Internet access for the first install (pip packages, about 110 MB including numpy and scipy for topology optimization and the pre-design kernel)
 
-Tested with SolidWorks 2025 (revision 33.5.0, Korean UI), Python 3.14.7 and Claude Desktop for Windows (Microsoft Store/MSIX build). The new v5 features have only been tested on a stand-in for SolidWorks so far; `.venv\Scripts\python.exe -m solidworks_mcp.native_check` runs all of them on the real one, in new documents.
+Tested with SolidWorks 2025 (revision 33.5.0, Korean UI), Python 3.14.7 and Claude Desktop for Windows (Microsoft Store/MSIX build). The v5 features were checked on SolidWorks itself, in new documents (30/30, and all 62 checks of the native tools); `.venv\Scripts\python.exe -m solidworks_mcp.native_check` repeats that on your PC in under a minute.
 
 ### Quick start
 
@@ -604,7 +609,7 @@ In Claude, Settings → Developer should show the `solidworks` server as running
 1. Gets the code: `git clone` into `%USERPROFILE%\solidworks-mcp` (the GitHub ZIP when git is missing), or updates an existing copy. Started from `setup_windows.bat` inside a copy of the repository, it uses that folder as it is.
 2. Finds a 64-bit Python 3.10+: the `py -0p` list, `py -3`, `python` on PATH, then `%LOCALAPPDATA%\Python\pythoncore-3.*`, `%LOCALAPPDATA%\Programs\Python\Python3*` and `%ProgramFiles%\Python3*`. It picks the newest of 3.10–3.14, which numpy, scipy and pywin32 ship wheels for. Without one it offers to install Python 3.13 with winget (`-InstallPython` installs it without asking).
 3. Creates a virtual environment in `.venv` inside the project folder (reuses a working one).
-4. Installs `requirements.txt` (`mcp` 1.x, `pywin32`, `python-dotenv`, `Pillow`, `numpy`, `scipy`, and `cadquery-ocp-novtk` for the pre-design).
+4. Installs `requirements.txt` (`mcp` 1.x, `pywin32`, `python-dotenv`, `Pillow`, `numpy`, `scipy`), and `cadquery-ocp-novtk` for the pre-design when no kernel is there yet; an installed `cadquery` brings its own.
 5. Self-test: starts the server over stdio, exactly like Claude Desktop does, and checks the MCP handshake and the tool list (23 by default).
 6. Registers the `solidworks` server in Claude Desktop's config. Other servers and settings are kept, and a `claude_desktop_config.json.bak-date-time` backup is written before any change. The Microsoft Store (MSIX) config location is updated too.
 7. If Claude Code (the `claude` CLI) is installed, registers the server with `claude mcp add --scope user` and copies the design skill to `~/.claude/skills/solidworks-design`. It also writes `dist\solidworks-design.zip` for uploading the skill to Claude Desktop / claude.ai.
@@ -753,7 +758,7 @@ with Sketch(sw, doc, "top", "plate sketch") as s:      # mm, fully defined at th
     s.rectangle((0, 0), (P["w"], P["h"]))
     s.circle((0, 0), 10)
 call(s.feature, "Select2", False, 0)
-native.extrude(doc, P["t"] * mm).Name = "plate"
+native.extrude(doc, P["t"]).Name = "plate"            # mm
 result = report()                        # errors, bodies, box, mass
 ```
 
@@ -844,7 +849,7 @@ Environment variables: `SOLIDWORKS_MCP_PREVIEW=off` (no pre-design required), `S
 
 **An answer starts with `[PREVIEW]`, `[RUNNING]`, `[BUSY]` or `[WRONG DOCUMENT]`**: not an error but the next step: check a pre-design first, fetch the result with `job_result`, wait until the other program releases SolidWorks, activate the right document.
 
-**`the pre-design kernel is not installed`**: `.venv\Scripts\python.exe -m pip install cadquery-ocp-novtk` (about 48 MB)
+**`the pre-design kernel is not installed`**: `.venv\Scripts\python.exe -m pip install cadquery-ocp-novtk` (about 48 MB). If you use `cadquery` in that environment, install `cadquery` instead: the two kernel packages overwrite each other.
 
 **The SolidWorks tools don't show up in Claude**
 
@@ -881,7 +886,8 @@ SolidWorks support comes first. Order of work:
 - [x] **Topology optimization**: 2D/3D stiffness and compliant mechanisms (ToPy port), 2D results as extruded parts
 - [x] **Thermal and combined topology optimization**: heat conduction with convection films, design at 2 x maximum force and heat, automatic joint handling and checks, automatic volume fraction
 - [x] **v5 pre-design, versions, fully defined sketches, drawings**: `design_preview`, `design_revision`, `design_drawing`, `sketch_audit`
-- [ ] **Run the v5 features on SolidWorks itself** (`native_check`), and place geometric tolerance frames automatically
+- [x] **v5 features checked on SolidWorks itself** (`native_check`), with timings
+- [ ] **Geometric tolerance frames** placed automatically
 - [x] **Standard verification and workflow**: `verify_model` (V1 part, V2 assembly), assembly guide, design-model-verify loop
 - [ ] **Machining optimization mode**: 2.5D milling, tool radius, wall and floor thickness constraints (survey done; plan in `topology-optimization.md`)
 - [ ] **Planetary assembly placement** and help with remodelling 3D optimization results

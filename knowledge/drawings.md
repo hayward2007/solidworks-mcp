@@ -33,7 +33,7 @@ Only a dimension that a function depends on gets its own tolerance; everything e
 `for` gives the usual class: bearing_housing H7, bearing_shaft k6, locating_bore H7 with h7, sliding_bore H7 with g6, running_bore H8 with f7, press_bore H7 with p6, pin_press_hole H7 with m6, pin_slip_hole E7 with m6, key slots N9 and JS9, bolt_pattern from the bolt clearance.
 
 ## On the sheet
-- Size tolerances are stored in the model's dimensions, so part and drawing agree; the part has unsaved changes afterwards.
+- Tolerances, their numbers and hole counts are stored in the model's dimensions, so part and drawing agree. Closed without saving the part, they are gone from the drawing as well: the tool saves the part too, unless it had other unsaved changes before; then it says so, and the user decides.
 - Geometric tolerances and datums appear in the general note and the reason table, not yet as feature control frames. Add the frames by hand where the shop needs them.
 - Check every drawing by eye before it leaves: placement of dimensions is automatic and may overlap.
 
